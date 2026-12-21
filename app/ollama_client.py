@@ -8,6 +8,10 @@ class OllamaUnavailableError(RuntimeError):
     pass
 
 
+class OllamaTimeoutError(OllamaUnavailableError):
+    pass
+
+
 class OllamaResponseError(RuntimeError):
     pass
 
@@ -16,12 +20,30 @@ class OllamaModelNotFoundError(RuntimeError):
     pass
 
 
+_TIMEOUT_MESSAGE = (
+    "Ollama n’a pas répondu dans le délai imparti. Le modèle local est "
+    "peut-être lent ou surchargé ; réessayez."
+)
+
+
+def _is_timeout_error(error):
+    if isinstance(error, TimeoutError):
+        return True
+    if isinstance(error, URLError):
+        reason = error.reason
+        if isinstance(reason, TimeoutError):
+            return True
+        if isinstance(reason, str) and ("timed out" in reason.lower() or "timeout" in reason.lower()):
+            return True
+    return False
+
+
 class OllamaClient:
     def __init__(
         self,
         url=None,
         model=None,
-        timeout_seconds=30,
+        timeout_seconds=120,
     ):
         self.url = (url or os.getenv("OLLAMA_URL", "http://localhost:11434")).rstrip("/")
         self.model = model or os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
@@ -54,11 +76,15 @@ class OllamaClient:
                 raise OllamaModelNotFoundError(
                     f"Le modèle Ollama '{self.model}' est introuvable."
                 ) from error
+            if error.code in (408, 504):
+                raise OllamaTimeoutError(_TIMEOUT_MESSAGE) from error
             raise OllamaUnavailableError(
                 "Ollama est indisponible. Vérifiez que le service est démarré "
                 "et que l’URL/configuration sont accessibles."
             ) from error
         except (URLError, TimeoutError, OSError) as error:
+            if _is_timeout_error(error):
+                raise OllamaTimeoutError(_TIMEOUT_MESSAGE) from error
             raise OllamaUnavailableError(
                 "Ollama est indisponible. Vérifiez que le service est démarré "
                 "et que l’URL/configuration sont accessibles."

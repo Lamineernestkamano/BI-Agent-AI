@@ -48,7 +48,7 @@ La page Experts regroupe six experts locaux : Analyst (`data_analyst`), Data Sci
 - **Workflow supervisé** : classification (régression logistique ou forêt aléatoire) et régression (régression linéaire ou forêt aléatoire), avec split reproductible (seed fixe `42`). Les seuils prudents imposent au moins 100 lignes et au moins 20 observations par classe en classification. Les métriques (accuracy, précision, rappel, F1 et matrice de confusion ; MAE, RMSE, R²) et les avertissements de fuite potentielle sont affichés avec la taille du split.
 - **Prédiction et session** : une prédiction sur saisie est proposée après entraînement (les valeurs catégorielles sont choisies dans une liste et les nombres décimaux avec virgule sont acceptés). Le modèle reste uniquement en mémoire de session : aucune persistance permanente ni export n’est disponible, et il est réinitialisé au changement de fichier ou de données de travail.
 
-Le chat utilise Ollama à `http://localhost:11434` avec `qwen2.5:7b` par défaut. Les chiffres sont produits par les outils pandas locaux ; Ollama sert à expliquer les résultats.
+Le chat utilise Ollama à `http://localhost:11434` avec `qwen2.5:7b` par défaut. Les chiffres sont produits par les outils pandas locaux ; Ollama sert à expliquer les résultats. Si Ollama est indisponible ou ne répond pas dans le délai imparti, l’Assistant et les experts exécutent localement l’outil adapté et affichent le résultat sans prétendre qu’une explication IA a été produite.
 
 ## Tests
 
@@ -60,7 +60,7 @@ python -m unittest discover -s tests -p "test*.py" -v
 
 - Les fichiers sont traités localement par l’application.
 - Aucun fournisseur IA externe n’est requis.
-- Ollama est optionnel : le chat agentique, le chat expert et le routage nécessitent Ollama ; les analyses locales, les outils experts et le Machine Learning restent disponibles avec un fallback local explicite en cas d’indisponibilité.
+- Ollama est optionnel : le chat agentique, le chat expert et le routage utilisent Ollama pour l’explication et le choix d’outil ; en cas d’indisponibilité ou de délai dépassé, un fallback local explicite exécute les outils bornés et affiche les résultats, tandis que les analyses locales, les outils experts et le Machine Learning restent disponibles.
 - L’agent et les experts sont limités à des outils d’analyse locaux autorisés ; ils ne peuvent pas exécuter du code arbitraire ou modifier les données automatiquement.
 - Ollama ne reçoit jamais les lignes brutes du DataFrame ; seuls des métadonnées, agrégats, métriques et résultats bornés d’outils lui sont transmis pour les explications.
 - Le Machine Learning se limite à la classification et à la régression supervisées de base (pas de clustering, pas de tuning/GridSearchCV).

@@ -5,6 +5,7 @@ import pandas as pd
 from app.agent import (
     DataAnalysisAgent,
     OllamaResponseError,
+    OllamaTimeoutError,
     OllamaUnavailableError,
 )
 from app.agent_tools import ToolRegistry
@@ -66,16 +67,23 @@ class TestDataAnalysisAgent(unittest.TestCase):
         self.assertIn("outil", result.error.lower())
         self.assertEqual(result.tool_calls, [])
 
-    def test_unavailable_ollama_is_explicit(self):
+    def test_unavailable_ollama_uses_local_fallback(self):
         ollama = FakeOllama([OllamaUnavailableError("offline")])
 
         result = DataAnalysisAgent(self.registry, ollama).answer(
-            "Résume",
+            "Quel est le résumé général ?",
             [],
         )
 
-        self.assertIsNotNone(result.error)
-        self.assertIn("indisponible", result.error.lower())
+        self.assertEqual(result.error, "")
+        self.assertIn("Ollama est indisponible", result.answer)
+        self.assertIn("explication IA", result.answer)
+        self.assertIn("total_rows", result.answer)
+        self.assertEqual(
+            result.tool_calls,
+            [{"tool": "dataset_summary", "arguments": {}}],
+        )
+        self.assertEqual(len(ollama.calls), 1)
 
     def test_invalid_ollama_response_is_not_outage(self):
         ollama = FakeOllama([OllamaResponseError("réponse invalide")])
@@ -87,6 +95,91 @@ class TestDataAnalysisAgent(unittest.TestCase):
 
         self.assertIn("réponse", result.error.lower())
         self.assertNotIn("indisponible", result.error.lower())
+
+    def test_timeout_uses_local_fallback_and_distinguishes_delay(self):
+        df = pd.DataFrame({
+            "montant_gnf": [100.0 + index for index in range(120)],
+            "id_transaction": ["T0"] * 45 + ["T1"] * 40 + ["T2"] * 35,
+        })
+        cases = (
+            (
+                "Quelle est la distribution de montant_gnf ?",
+                "numeric_statistics",
+                "montant_gnf",
+                "mean",
+            ),
+            (
+                "Quelle catégorie est la plus fréquente dans id_transaction ?",
+                "categorical_summary",
+                "id_transaction",
+                "most_frequent",
+            ),
+        )
+        for question, expected_tool, expected_column, expected_key in cases:
+            with self.subTest(question=question):
+                ollama = FakeOllama([OllamaTimeoutError("délai dépassé")])
+                result = DataAnalysisAgent(ToolRegistry(df), ollama).answer(
+                    question,
+                    [],
+                )
+
+                self.assertEqual(result.error, "")
+                self.assertIn("pas répondu à temps", result.answer)
+                self.assertNotIn("indisponible", result.answer.lower())
+                self.assertIn("explication IA", result.answer)
+                self.assertIn(expected_key, result.answer)
+                self.assertEqual(
+                    result.tool_calls,
+                    [{
+                        "tool": expected_tool,
+                        "arguments": {"column": expected_column},
+                    }],
+                )
+                self.assertEqual(len(ollama.calls), 1)
+
+    def test_explanation_timeout_returns_local_result_without_ai_claim(self):
+        ollama = FakeOllama([
+            '{"tool":"numeric_statistics","arguments":{"column":"value"}}',
+            OllamaTimeoutError("délai dépassé"),
+        ])
+
+        result = DataAnalysisAgent(self.registry, ollama).answer(
+            "Distribution de value ?",
+            [],
+        )
+
+        self.assertEqual(result.error, "")
+        self.assertIn("pas répondu à temps", result.answer)
+        self.assertIn("explication IA", result.answer)
+        self.assertIn("mean", result.answer)
+        self.assertEqual(
+            result.tool_calls,
+            [{"tool": "numeric_statistics", "arguments": {"column": "value"}}],
+        )
+        self.assertEqual(len(ollama.calls), 2)
+
+    def test_preview_is_not_used_for_categorical_frequency_question(self):
+        df = pd.DataFrame({
+            "id_transaction": ["T0"] * 45 + ["T1"] * 40 + ["T2"] * 35,
+        })
+        ollama = FakeOllama([
+            '{"tool":"preview","arguments":{}}',
+            "La catégorie la plus fréquente est T0.",
+        ])
+
+        result = DataAnalysisAgent(ToolRegistry(df), ollama).answer(
+            "Quelle catégorie est la plus fréquente dans id_transaction ?",
+            [],
+        )
+
+        self.assertEqual(result.error, "")
+        self.assertEqual(
+            result.tool_calls,
+            [{
+                "tool": "categorical_summary",
+                "arguments": {"column": "id_transaction"},
+            }],
+        )
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from app.ollama_client import (
     OllamaClient,
     OllamaModelNotFoundError,
     OllamaResponseError,
+    OllamaTimeoutError,
     OllamaUnavailableError,
 )
 
@@ -45,6 +46,30 @@ class TestOllamaClient(unittest.TestCase):
     def test_unavailable_ollama_is_explicit(self, urlopen):
         with self.assertRaises(OllamaUnavailableError):
             OllamaClient().chat([
+                {"role": "user", "content": "Bonjour"}
+            ])
+
+    def test_default_timeout_allows_slow_local_models(self):
+        self.assertGreaterEqual(OllamaClient().timeout_seconds, 120)
+
+    @patch("app.ollama_client.urlopen", side_effect=TimeoutError("timed out"))
+    def test_timeout_is_distinct_from_unavailable(self, urlopen):
+        with self.assertRaises(OllamaTimeoutError) as context:
+            OllamaClient(timeout_seconds=5).chat([
+                {"role": "user", "content": "Bonjour"}
+            ])
+
+        self.assertIsInstance(context.exception, OllamaUnavailableError)
+        self.assertIn("délai", str(context.exception).lower())
+        self.assertNotIn("indisponible", str(context.exception).lower())
+
+    @patch(
+        "app.ollama_client.urlopen",
+        side_effect=URLError(TimeoutError("timed out")),
+    )
+    def test_url_error_wrapping_timeout_is_a_timeout(self, urlopen):
+        with self.assertRaises(OllamaTimeoutError):
+            OllamaClient(timeout_seconds=5).chat([
                 {"role": "user", "content": "Bonjour"}
             ])
 

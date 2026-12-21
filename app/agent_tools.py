@@ -34,6 +34,7 @@ class ToolRegistry:
             "duplicates": self.duplicates,
             "outliers": self.outliers,
             "numeric_statistics": self.numeric_statistics,
+            "categorical_summary": self.categorical_summary,
             "preview": self.preview,
         }
         self.allowed_arguments = {
@@ -43,6 +44,7 @@ class ToolRegistry:
             "duplicates": set(),
             "outliers": set(),
             "numeric_statistics": {"column"},
+            "categorical_summary": {"column", "limit"},
             "preview": {"limit"},
         }
 
@@ -115,6 +117,45 @@ class ToolRegistry:
 
         numeric_df = self.df.select_dtypes(include="number")
         return numeric_df.describe().to_dict()
+
+    def categorical_summary(self, arguments: dict) -> dict:
+        limit = arguments.get("limit", 20)
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValueError("La limite doit être un entier.")
+        if limit < 1:
+            raise ValueError("La limite doit être supérieure ou égale à 1.")
+        limit = min(limit, 20)
+        column = arguments.get("column")
+        if column is None:
+            columns = [
+                str(name)
+                for name in self.df.select_dtypes(exclude="number").columns
+            ]
+            return {
+                "columns": columns[:20],
+                "columns_truncated": len(columns) > 20,
+            }
+        if column not in self.df.columns:
+            raise ValueError(f"Colonne introuvable : {column}")
+        series = self.df[column]
+        if pd.api.types.is_numeric_dtype(series):
+            raise ValueError(f"La colonne n'est pas catégorielle : {column}")
+        counts = series.value_counts(dropna=False)
+        categories = []
+        for value, count in counts.head(limit).items():
+            categories.append({
+                "value": None if pd.isna(value) else json_safe(value),
+                "count": int(count),
+            })
+        unique_count = int(series.nunique(dropna=False))
+        return {
+            "column": str(column),
+            "row_count": int(len(series)),
+            "unique_count": unique_count,
+            "most_frequent": dict(categories[0]) if categories else None,
+            "categories": categories,
+            "truncated": unique_count > limit,
+        }
 
     def preview(self, arguments: dict) -> dict:
         limit = arguments.get("limit", 10)

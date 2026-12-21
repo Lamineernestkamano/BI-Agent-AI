@@ -55,6 +55,55 @@ class TestAgentTools(unittest.TestCase):
         for detail in result["outliers"]:
             self.assertLessEqual(len(detail["outlier_values"]), 20)
 
+    def test_categorical_summary_uses_full_column_counts(self):
+        df = pd.DataFrame({
+            "id_transaction": ["T0"] * 45 + ["T1"] * 40 + ["T2"] * 35,
+        })
+        registry = ToolRegistry(df)
+
+        result = registry.execute("categorical_summary", {
+            "column": "id_transaction",
+        })
+
+        self.assertEqual(result["column"], "id_transaction")
+        self.assertEqual(result["unique_count"], 3)
+        self.assertEqual(result["most_frequent"], {"value": "T0", "count": 45})
+        self.assertEqual(result["categories"][0], {"value": "T0", "count": 45})
+        self.assertFalse(result["truncated"])
+        json.dumps(result)
+
+    def test_categorical_summary_is_bounded_and_validated(self):
+        df = pd.DataFrame({
+            "category": [f"c{index}" for index in range(30)],
+            "other": ["x"] * 30,
+        })
+        registry = ToolRegistry(df)
+
+        limited = registry.execute("categorical_summary", {
+            "column": "category",
+            "limit": 5,
+        })
+        capped = registry.execute("categorical_summary", {
+            "column": "category",
+            "limit": 500,
+        })
+        all_columns = registry.execute("categorical_summary", {})
+
+        self.assertEqual(len(limited["categories"]), 5)
+        self.assertTrue(limited["truncated"])
+        self.assertEqual(limited["unique_count"], 30)
+        self.assertEqual(len(capped["categories"]), 20)
+        self.assertIn("category", all_columns["columns"])
+        with self.assertRaises(ValueError):
+            registry.execute("categorical_summary", {"column": "missing"})
+        for bad_limit in (True, "5", 0, -1):
+            with self.subTest(limit=bad_limit):
+                with self.assertRaises(ValueError):
+                    registry.execute("categorical_summary", {
+                        "column": "category",
+                        "limit": bad_limit,
+                    })
+
 
 if __name__ == "__main__":
     unittest.main()

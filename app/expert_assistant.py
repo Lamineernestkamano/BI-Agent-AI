@@ -9,12 +9,20 @@ try:
     from .agent import AgentResult
     from .expert_registry import get_expert
     from .expert_tools import ExpertTools
-    from .ollama_client import OllamaResponseError, OllamaUnavailableError
+    from .ollama_client import (
+        OllamaResponseError,
+        OllamaTimeoutError,
+        OllamaUnavailableError,
+    )
 except ImportError:
     from agent import AgentResult
     from expert_registry import get_expert
     from expert_tools import ExpertTools
-    from ollama_client import OllamaResponseError, OllamaUnavailableError
+    from ollama_client import (
+        OllamaResponseError,
+        OllamaTimeoutError,
+        OllamaUnavailableError,
+    )
 
 
 HISTORY_LIMIT = 6
@@ -68,6 +76,9 @@ _DEFAULT_FALLBACK_TOOLS = {
     "business_intelligence": "dashboard_metrics",
     "statistics": "descriptive_statistics",
 }
+
+UNAVAILABLE_REASON = "Ollama est indisponible : analyse locale de secours."
+TIMEOUT_REASON = "Ollama n’a pas répondu à temps : analyse locale de secours."
 
 
 def _normalize_text(text):
@@ -124,8 +135,10 @@ class ExpertAssistant:
             response = self.ollama_client.chat(
                 self._selection_messages(question, history)
             )
+        except OllamaTimeoutError:
+            return self._local_answer(question, TIMEOUT_REASON)
         except OllamaUnavailableError:
-            return self._local_answer(question)
+            return self._local_answer(question, UNAVAILABLE_REASON)
         except OllamaResponseError as error:
             return AgentResult(error=str(error) or "Réponse Ollama invalide.")
 
@@ -199,8 +212,10 @@ class ExpertAssistant:
         messages.append({"role": "user", "content": question})
         try:
             answer = self.ollama_client.chat(messages)
+        except OllamaTimeoutError:
+            return self._local_answer(question, TIMEOUT_REASON)
         except OllamaUnavailableError:
-            return self._local_answer(question)
+            return self._local_answer(question, UNAVAILABLE_REASON)
         except OllamaResponseError as error:
             return AgentResult(error=str(error) or "Réponse Ollama invalide.")
         return AgentResult(answer=answer)
@@ -233,10 +248,19 @@ class ExpertAssistant:
         messages.append({"role": "assistant", "content": payload})
         try:
             answer = self.ollama_client.chat(messages)
+        except OllamaTimeoutError:
+            return AgentResult(
+                answer=self._local_template(
+                    TIMEOUT_REASON,
+                    tool_name,
+                    tool_result,
+                ),
+                tool_calls=tool_calls,
+            )
         except OllamaUnavailableError:
             return AgentResult(
                 answer=self._local_template(
-                    "Ollama est indisponible : analyse locale de secours.",
+                    UNAVAILABLE_REASON,
                     tool_name,
                     tool_result,
                 ),
@@ -265,14 +289,14 @@ class ExpertAssistant:
             f"Résultat local : {payload}"
         )
 
-    def _local_answer(self, question):
+    def _local_answer(self, question, reason=UNAVAILABLE_REASON):
         if self.expert_id == "machine_learning":
             return AgentResult(answer=ML_FORM_MESSAGE)
         tool_name, arguments = local_fallback_tool(self.expert_id, question)
         if tool_name is None:
             return AgentResult(
                 answer=(
-                    "Ollama est indisponible : aucune explication IA n’est fournie et "
+                    f"{reason} Aucune explication IA n’est fournie et "
                     "aucun outil local n’a été exécuté pour cette question."
                 )
             )
@@ -286,7 +310,7 @@ class ExpertAssistant:
             return AgentResult(error=f"Erreur d'exécution de l'outil : {error}")
         return AgentResult(
             answer=self._local_template(
-                "Ollama est indisponible : analyse locale de secours.",
+                reason,
                 tool_name,
                 tool_result,
             ),

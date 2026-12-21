@@ -7,7 +7,11 @@ import pandas as pd
 from app.expert_assistant import ExpertAssistant, local_fallback_tool
 from app.expert_registry import EXPERTS
 from app.expert_tools import ExpertTools
-from app.ollama_client import OllamaResponseError, OllamaUnavailableError
+from app.ollama_client import (
+    OllamaResponseError,
+    OllamaTimeoutError,
+    OllamaUnavailableError,
+)
 
 
 class FakeOllama:
@@ -129,6 +133,22 @@ class TestExpertAssistant(unittest.TestCase):
             [{"tool": "dataset_profile", "arguments": {}}],
         )
         self.assertEqual(len(ollama.calls), 1)
+
+    def test_timeout_uses_local_template_and_marks_delay(self):
+        ollama = FakeOllama([OllamaTimeoutError("délai dépassé")])
+        assistant = ExpertAssistant(self.df, "data_analyst", ollama)
+
+        result = assistant.answer("Résume le jeu de données", [])
+
+        self.assertEqual(result.error, "")
+        self.assertIn("pas répondu à temps", result.answer)
+        self.assertNotIn("indisponible", result.answer.lower())
+        self.assertIn("explication IA", result.answer)
+        self.assertIn("row_count", result.answer)
+        self.assertEqual(
+            result.tool_calls,
+            [{"tool": "dataset_profile", "arguments": {}}],
+        )
 
     def test_local_fallback_uses_bounded_keyword_tool(self):
         ollama = FakeOllama([OllamaUnavailableError("offline")])
