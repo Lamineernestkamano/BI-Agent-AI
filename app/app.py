@@ -18,6 +18,7 @@ try:
         summarize_immediate_diagnostics,
     )
     from .chart_recommender import recommend_charts
+    from .expert_router import ExpertRouter
     from .ollama_client import OllamaClient
     from .question_recommender import recommend_questions
     from .session_storage import (
@@ -29,7 +30,11 @@ try:
         save_session,
     )
     from .ui_shell import render_sidebar, render_app_header
-    from .views import render_assistant_view, render_visualizations_view
+    from .views import (
+        render_assistant_view,
+        render_experts_view,
+        render_visualizations_view,
+    )
 except ImportError:
     from agent import DataAnalysisAgent
     from agent_tools import ToolRegistry
@@ -44,6 +49,7 @@ except ImportError:
         summarize_immediate_diagnostics,
     )
     from chart_recommender import recommend_charts
+    from expert_router import ExpertRouter
     from ollama_client import OllamaClient
     from question_recommender import recommend_questions
     from session_storage import (
@@ -55,7 +61,11 @@ except ImportError:
         save_session,
     )
     from ui_shell import render_sidebar, render_app_header
-    from views import render_assistant_view, render_visualizations_view
+    from views import (
+        render_assistant_view,
+        render_experts_view,
+        render_visualizations_view,
+    )
 
 
 st.set_page_config(
@@ -277,6 +287,29 @@ elif view == "Qualité":
 
 elif view == "Visualisations":
     render_visualizations_view(df, recommend_charts(df))
+
+elif view == "Experts":
+    ollama_url = st.text_input(
+        "URL Ollama (routage)",
+        value=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+        key="experts_ollama_url",
+    )
+    ollama_model = st.text_input(
+        "Modèle Ollama (routage)",
+        value=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"),
+        key="experts_ollama_model",
+    )
+    try:
+        router = ExpertRouter(
+            OllamaClient(
+                url=ollama_url,
+                model=ollama_model,
+            )
+        )
+    except ValueError as error:
+        st.warning(f"Client Ollama invalide : {error}")
+        router = ExpertRouter()
+    render_experts_view(df, router=router)
 
 elif view == "Assistant":
     if st.session_state["agent_file_hash"] != st.session_state["file_hash"]:

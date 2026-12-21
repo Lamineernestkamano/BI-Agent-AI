@@ -2,6 +2,175 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+try:
+    from .expert_registry import get_expert, list_experts
+    from .expert_router import ExpertRouter
+except ImportError:
+    from expert_registry import get_expert, list_experts
+    from expert_router import ExpertRouter
+
+
+EXPERT_LABELS = {
+    "data_analyst": "Analyst",
+    "data_scientist": "Data Scientist",
+    "machine_learning": "Machine Learning",
+    "data_quality": "Qualité",
+    "business_intelligence": "BI",
+    "statistics": "Statistique",
+}
+
+
+def expert_cards():
+    """Return presentation-ready cards for all registered experts."""
+    cards = []
+    for expert in list_experts():
+        cards.append({
+            "id": expert["id"],
+            "label": EXPERT_LABELS.get(expert["id"], expert["id"]),
+            "description": expert["description"],
+            "examples": list(expert["examples"]),
+            "allowed_tools": list(expert["allowed_tools"]),
+        })
+    return cards
+
+
+def select_expert(expert_id):
+    """Return a detached expert record for a valid selection, else None."""
+    return get_expert(expert_id)
+
+
+def _manual_route(reason, suggestions=None):
+    allowed_ids = [expert["id"] for expert in list_experts()]
+    if isinstance(suggestions, (list, tuple)):
+        safe_suggestions = [
+            expert_id
+            for expert_id in suggestions
+            if isinstance(expert_id, str) and expert_id in allowed_ids
+        ]
+    else:
+        safe_suggestions = []
+    if not safe_suggestions:
+        safe_suggestions = allowed_ids
+    return {
+        "expert_id": None,
+        "source": "manual",
+        "reason": reason or "Sélectionnez un expert manuellement.",
+        "suggestions": safe_suggestions,
+    }
+
+
+def route_expert_question(question, router=None, manual_expert=None):
+    """Route a question to an allowed expert, or fall back to manual selection."""
+    if manual_expert is not None:
+        expert = select_expert(manual_expert)
+        if expert is None:
+            return _manual_route("Expert sélectionné non autorisé.")
+        return {
+            "expert_id": expert["id"],
+            "source": "manual",
+            "reason": "Expert sélectionné manuellement.",
+        }
+
+    if not isinstance(question, str) or not question.strip():
+        return _manual_route(
+            "Saisissez une question pour proposer un expert."
+        )
+
+    if router is None:
+        router = ExpertRouter()
+    try:
+        route = router.route(question)
+    except Exception:
+        return _manual_route(
+            "Le routage Ollama est indisponible ; choisissez un expert manuellement."
+        )
+
+    if not isinstance(route, dict):
+        return _manual_route(
+            "Réponse de routage invalide ; choisissez un expert manuellement."
+        )
+
+    expert_id = route.get("expert_id")
+    if not isinstance(expert_id, str) or select_expert(expert_id) is None:
+        reason = route.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            reason = (
+                "Aucun expert autorisé n’a été identifié ; choisissez un expert "
+                "manuellement."
+            )
+        return _manual_route(reason, route.get("suggestions"))
+
+    source = route.get("source")
+    if not isinstance(source, str) or not source:
+        source = "ollama"
+    reason = route.get("reason")
+    if not isinstance(reason, str):
+        reason = ""
+    return {
+        "expert_id": expert_id,
+        "source": source,
+        "reason": reason,
+    }
+
+
+def render_experts_view(df: pd.DataFrame, router=None):
+    st.header("Experts")
+    st.caption(
+        f"Données de la session : {len(df)} lignes, {len(df.columns)} colonnes. "
+        "Choisissez un expert ou laissez le routeur en proposer un."
+    )
+
+    cards = expert_cards()
+    columns = st.columns(2)
+    for index, card in enumerate(cards):
+        with columns[index % 2]:
+            with st.container(border=True):
+                st.subheader(f"{card['label']} · {card['id']}")
+                st.write(card["description"])
+                st.caption("Exemples : " + " · ".join(card["examples"]))
+                st.caption("Outils autorisés : " + ", ".join(card["allowed_tools"]))
+
+    expert_ids = [card["id"] for card in cards]
+    selected_id = st.selectbox(
+        "Choisir un expert",
+        expert_ids,
+        format_func=lambda expert_id: (
+            f"{EXPERT_LABELS.get(expert_id, expert_id)} ({expert_id})"
+        ),
+        key="experts_selected_expert",
+    )
+    selected_expert = select_expert(selected_id)
+    if selected_expert is not None:
+        st.info(
+            f"Expert sélectionné : {selected_expert['id']} — "
+            f"{selected_expert['description']}"
+        )
+
+    st.subheader("Proposer un expert pour une question")
+    question = st.text_input(
+        "Question à router",
+        key="experts_routing_question",
+        placeholder="Ex. : Quelles colonnes contiennent des valeurs manquantes ?",
+    )
+    if st.button("Proposer un expert", key="experts_route_button"):
+        route = route_expert_question(question, router=router)
+        if route["expert_id"] is None:
+            st.warning(route["reason"])
+            labels = [
+                f"{EXPERT_LABELS.get(candidate, candidate)} ({candidate})"
+                for candidate in route["suggestions"]
+            ]
+            st.write("Experts disponibles : " + ", ".join(labels))
+        else:
+            expert = select_expert(route["expert_id"])
+            st.success(
+                f"Expert proposé : {expert['id']} — "
+                f"{route['reason'] or 'Routage validé.'}"
+            )
+            st.caption(
+                "Outils autorisés : " + ", ".join(expert["allowed_tools"])
+            )
+
 
 def render_visualizations_view(df: pd.DataFrame, recommendations: list):
     st.header("Visualisations")

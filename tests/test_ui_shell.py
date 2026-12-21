@@ -8,7 +8,14 @@ class TestUiShell(unittest.TestCase):
     def test_navigation_contains_application_views(self):
         self.assertEqual(
             VIEWS,
-            ["Import", "Vue d’ensemble", "Qualité", "Visualisations", "Assistant"],
+            [
+                "Import",
+                "Vue d’ensemble",
+                "Qualité",
+                "Visualisations",
+                "Experts",
+                "Assistant",
+            ],
         )
 
 

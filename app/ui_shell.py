@@ -1,7 +1,14 @@
 import streamlit as st
 
 
-VIEWS = ["Import", "Vue d’ensemble", "Qualité", "Visualisations", "Assistant"]
+VIEWS = [
+    "Import",
+    "Vue d’ensemble",
+    "Qualité",
+    "Visualisations",
+    "Experts",
+    "Assistant",
+]
 
 
 def render_sidebar():
