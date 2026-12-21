@@ -1,5 +1,7 @@
 """Registry for the specialist experts exposed by the application."""
 
+from copy import deepcopy
+
 
 EXPERTS = {
     "data_analyst": {
@@ -101,9 +103,10 @@ def get_expert(expert_id):
     """Return an expert record, or None when the identifier is unknown."""
     if not isinstance(expert_id, str):
         return None
-    return EXPERTS.get(expert_id)
+    expert = EXPERTS.get(expert_id)
+    return deepcopy(expert) if expert is not None else None
 
 
 def list_experts():
     """Return expert records in deterministic registry order."""
-    return [dict(EXPERTS[expert_id]) for expert_id in EXPERTS]
+    return [deepcopy(EXPERTS[expert_id]) for expert_id in EXPERTS]

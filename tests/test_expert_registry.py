@@ -1,6 +1,6 @@
 import unittest
 
-from app.expert_registry import EXPERTS, get_expert
+from app.expert_registry import EXPERTS, get_expert, list_experts
 from app.expert_router import ExpertRouter, validate_routing_json
 
 
@@ -30,6 +30,30 @@ class TestExpertRegistry(unittest.TestCase):
 
     def test_unknown_expert_is_rejected(self):
         self.assertIsNone(get_expert("unknown_expert"))
+
+    def test_get_expert_returns_detached_nested_records(self):
+        expert = get_expert("data_analyst")
+        expert["examples"].append("Mutate returned examples.")
+        expert["allowed_tools"].append("mutated_tool")
+
+        fresh_expert = get_expert("data_analyst")
+        self.assertNotIn("Mutate returned examples.", fresh_expert["examples"])
+        self.assertNotIn("mutated_tool", fresh_expert["allowed_tools"])
+
+    def test_list_experts_returns_detached_nested_records(self):
+        experts = list_experts()
+        data_analyst = next(
+            expert for expert in experts if expert["id"] == "data_analyst"
+        )
+        data_analyst["examples"].append("Mutate returned examples.")
+        data_analyst["allowed_tools"].append("mutated_tool")
+
+        fresh_experts = list_experts()
+        fresh_data_analyst = next(
+            expert for expert in fresh_experts if expert["id"] == "data_analyst"
+        )
+        self.assertNotIn("Mutate returned examples.", fresh_data_analyst["examples"])
+        self.assertNotIn("mutated_tool", fresh_data_analyst["allowed_tools"])
 
 
 class FakeOllama:
