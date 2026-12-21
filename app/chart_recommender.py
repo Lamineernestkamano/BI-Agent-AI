@@ -5,6 +5,29 @@ def recommend_charts(df: pd.DataFrame, limit: int = 3) -> list:
     recommendations = []
     numeric_columns = df.select_dtypes(include="number").columns.tolist()
 
+    date_columns = df.select_dtypes(include=["datetime", "datetimetz"]).columns.tolist()
+    for column in df.select_dtypes(include=["object", "string"]).columns:
+        values = df[column].replace("", pd.NA).dropna()
+        if values.empty:
+            continue
+        try:
+            parsed = pd.to_datetime(values, errors="coerce", format="mixed")
+        except (TypeError, ValueError):
+            parsed = pd.to_datetime(values, errors="coerce")
+        if parsed.notna().mean() >= 0.8:
+            date_columns.append(column)
+
+    for date_column in date_columns:
+        for numeric_column in numeric_columns[:1]:
+            recommendations.append({
+                "chart_type": "timeline",
+                "columns": [date_column, numeric_column],
+                "reason": (
+                    f"{date_column} est détectée comme temporelle et peut être "
+                    f"tracée avec {numeric_column}."
+                ),
+            })
+
     if len(numeric_columns) >= 2:
         recommendations.append({
             "chart_type": "scatter",
@@ -26,6 +49,8 @@ def recommend_charts(df: pd.DataFrame, limit: int = 3) -> list:
     ).columns
 
     for column in categorical_columns:
+        if column in date_columns:
+            continue
         values = df[column].replace("", pd.NA).dropna()
         if values.empty:
             continue

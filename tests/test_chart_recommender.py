@@ -33,6 +33,16 @@ class TestChartRecommender(unittest.TestCase):
 
         self.assertEqual(recommendations, [])
 
+    def test_date_and_numeric_recommends_timeline(self):
+        df = pd.DataFrame({
+            "date": ["2026-01-01", "2026-01-02", "2026-01-03"],
+            "sales": [10, 20, 30],
+        })
+
+        recommendations = recommend_charts(df)
+
+        self.assertIn("timeline", [item["chart_type"] for item in recommendations])
+
 
 if __name__ == "__main__":
     unittest.main()

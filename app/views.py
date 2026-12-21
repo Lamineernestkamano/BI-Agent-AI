@@ -21,9 +21,16 @@ def render_visualizations_view(df: pd.DataFrame, recommendations: list):
         st.subheader(f"Suggestion {index + 1}")
         st.write(recommendation["reason"])
 
-        options = ["Historique"] if chart_type == "histogram" else ["Barres"]
-        if chart_type == "scatter":
-            options = ["Nuage de points"]
+        if chart_type == "histogram":
+            options = ["Histogramme", "Boîte"]
+        elif chart_type == "scatter":
+            options = ["Nuage de points", "Lignes"]
+        elif chart_type == "timeline":
+            options = ["Lignes temporelles", "Nuage de points temporel"]
+        elif chart_type in ("bar", "bar_top10"):
+            options = ["Barres", "Secteurs"]
+        else:
+            options = [chart_type]
         choice = st.selectbox(
             "Type de diagramme",
             options,
@@ -31,11 +38,35 @@ def render_visualizations_view(df: pd.DataFrame, recommendations: list):
         )
 
         try:
-            if chart_type == "histogram":
+            if choice == "Histogramme" or (chart_type == "histogram" and choice == "Historique"):
                 fig = px.histogram(df, x=columns[0])
-            elif chart_type == "scatter":
+            elif choice == "Boîte":
+                fig = px.box(df, y=columns[0])
+            elif choice == "Nuage de points":
                 fig = px.scatter(df, x=columns[0], y=columns[1])
-            elif chart_type == "bar_top10":
+            elif choice == "Lignes":
+                fig = px.line(df, x=columns[0], y=columns[1])
+            elif chart_type == "timeline" and choice == "Lignes temporelles":
+                timeline_df = df[[columns[0], columns[1]]].copy()
+                timeline_df[columns[0]] = pd.to_datetime(
+                    timeline_df[columns[0]], errors="coerce"
+                )
+                fig = px.line(
+                    timeline_df.sort_values(columns[0]),
+                    x=columns[0],
+                    y=columns[1],
+                )
+            elif chart_type == "timeline" and choice == "Nuage de points temporel":
+                timeline_df = df[[columns[0], columns[1]]].copy()
+                timeline_df[columns[0]] = pd.to_datetime(
+                    timeline_df[columns[0]], errors="coerce"
+                )
+                fig = px.scatter(
+                    timeline_df.sort_values(columns[0]),
+                    x=columns[0],
+                    y=columns[1],
+                )
+            elif chart_type == "bar_top10" and choice == "Barres":
                 counts = (
                     df[columns[0]]
                     .fillna("Non renseigné")
@@ -45,6 +76,15 @@ def render_visualizations_view(df: pd.DataFrame, recommendations: list):
                     .reset_index(name="Nombre")
                 )
                 fig = px.bar(counts, x=columns[0], y="Nombre")
+            elif choice == "Secteurs":
+                counts = (
+                    df[columns[0]]
+                    .fillna("Non renseigné")
+                    .value_counts()
+                    .reset_index()
+                )
+                counts.columns = [columns[0], "Nombre"]
+                fig = px.pie(counts, names=columns[0], values="Nombre")
             else:
                 counts = (
                     df[columns[0]]

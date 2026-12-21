@@ -9,6 +9,10 @@ try:
     from .agent_tools import ToolRegistry
     from .agent_ui import append_chat_history
     from .analyzer import (
+        calculate_quality_score,
+        detect_invalid_values,
+        detect_numeric_text_columns,
+        detect_useless_columns,
         fill_missing_values,
         load_dataset,
         summarize_immediate_diagnostics,
@@ -31,6 +35,10 @@ except ImportError:
     from agent_tools import ToolRegistry
     from agent_ui import append_chat_history
     from analyzer import (
+        calculate_quality_score,
+        detect_invalid_values,
+        detect_numeric_text_columns,
+        detect_useless_columns,
         fill_missing_values,
         load_dataset,
         summarize_immediate_diagnostics,
@@ -88,8 +96,23 @@ for key, default in {
     "uploaded_filename": None,
     "agent_chat_history": [],
     "agent_file_hash": None,
+    "uploader_version": 0,
 }.items():
     st.session_state.setdefault(key, default)
+
+st.session_state.setdefault("session_restored", False)
+if not st.session_state["session_restored"]:
+    saved_data = load_session(session_id)
+    if saved_data is not None:
+        for key in [
+            "original_df",
+            "working_df",
+            "pending_df",
+            "file_hash",
+            "uploaded_filename",
+        ]:
+            st.session_state[key] = saved_data.get(key)
+    st.session_state["session_restored"] = True
 
 view = render_sidebar()
 render_app_header(
@@ -107,8 +130,13 @@ if st.sidebar.button("Terminer la session"):
         "uploaded_filename",
         "agent_chat_history",
         "agent_file_hash",
+        "session_restored",
     ]:
         st.session_state[key] = None if key != "agent_chat_history" else []
+    st.session_state["uploader_version"] += 1
+    if "sid" in st.query_params:
+        del st.query_params["sid"]
+    st.session_state["session_restored"] = False
     st.rerun()
 
 if view == "Import":
@@ -116,6 +144,7 @@ if view == "Import":
     uploaded_file = st.file_uploader(
         "CSV ou Excel",
         type=["csv", "xlsx"],
+        key=f"application_uploader_{st.session_state['uploader_version']}",
     )
     if uploaded_file is not None:
         file_hash = hashlib.sha256(uploaded_file.getvalue()).hexdigest()
@@ -163,10 +192,31 @@ if view == "Vue d’ensemble":
 
 elif view == "Qualité":
     st.header("Qualité des données")
+    quality = calculate_quality_score(df)
+    score_columns = st.columns(3)
+    score_columns[0].metric("Score global", f"{quality['overall_score']} %")
+    score_columns[1].metric("Complétude", f"{quality['completeness_score']} %")
+    score_columns[2].metric("Unicité", f"{quality['uniqueness_score']} %")
+
     quality_columns = st.columns(3)
     quality_columns[0].metric("Valeurs manquantes", diagnostics["missing_count"])
     quality_columns[1].metric("Doublons", diagnostics["duplicate_count"])
     quality_columns[2].metric("Valeurs aberrantes", diagnostics["outlier_count"])
+
+    invalid_results = detect_invalid_values(df)
+    if invalid_results:
+        with st.expander("Valeurs numériques négatives"):
+            st.dataframe(pd.DataFrame(invalid_results), use_container_width=True)
+
+    numeric_text = detect_numeric_text_columns(df)
+    if numeric_text:
+        with st.expander("Nombres stockés en texte"):
+            st.dataframe(pd.DataFrame(numeric_text), use_container_width=True)
+
+    useless_columns = detect_useless_columns(df)
+    if useless_columns:
+        with st.expander("Colonnes à examiner"):
+            st.dataframe(pd.DataFrame(useless_columns), use_container_width=True)
 
     with st.expander("Valeurs manquantes par colonne"):
         if diagnostics["missing_by_column"]:
@@ -232,6 +282,14 @@ elif view == "Assistant":
         st.session_state["agent_chat_history"] = []
         st.session_state["agent_file_hash"] = st.session_state["file_hash"]
 
+    ollama_url = st.text_input(
+        "URL Ollama",
+        value=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+    )
+    ollama_model = st.text_input(
+        "Modèle Ollama",
+        value=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"),
+    )
     render_assistant_view(
         df=df,
         questions=recommend_questions(df),
@@ -239,8 +297,8 @@ elif view == "Assistant":
         agent_factory=lambda: DataAnalysisAgent(
             ToolRegistry(df),
             OllamaClient(
-                url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
-                model=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"),
+                url=ollama_url,
+                model=ollama_model,
             ),
         ),
         append_history=append_chat_history,
