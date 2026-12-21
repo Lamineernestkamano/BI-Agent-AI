@@ -1,0 +1,82 @@
+import unittest
+
+import pandas as pd
+
+from app.ml_tools import train_supervised_model, validate_supervised_task
+
+
+class TestMlTools(unittest.TestCase):
+    def test_classification_validation_and_training(self):
+        df = pd.DataFrame(
+            {
+                "group": ["a", "b"] * 50,
+                "value": list(range(100)),
+                "target": [0, 1] * 50,
+            }
+        )
+
+        validation = validate_supervised_task(df, "target", ["group", "value"], "classification")
+        self.assertTrue(validation["valid"])
+
+        result = train_supervised_model(
+            df, "target", ["group", "value"], "classification", test_size=0.2
+        )
+
+        self.assertIn("accuracy", result["metrics"])
+        self.assertIn("confusion_matrix", result["metrics"])
+        self.assertEqual(result["seed"], 42)
+        self.assertEqual(result["test_size"], 0.2)
+
+    def test_regression_training(self):
+        df = pd.DataFrame(
+            {
+                "category": ["a", "b", "c", "d"] * 25,
+                "x": list(range(100)),
+                "y": [float(value * 2) for value in range(100)],
+            }
+        )
+
+        result = train_supervised_model(df, "y", ["category", "x"], "regression")
+
+        self.assertIn("mae", result["metrics"])
+        self.assertIn("rmse", result["metrics"])
+        self.assertIn("r2", result["metrics"])
+
+    def test_invalid_target_is_refused(self):
+        df = pd.DataFrame({"x": range(100), "y": range(100)})
+
+        with self.assertRaises(ValueError):
+            validate_supervised_task(df, "missing", ["x"], "regression")
+
+    def test_rare_class_is_refused(self):
+        df = pd.DataFrame(
+            {"x": range(100), "target": ["common"] * 99 + ["rare"]}
+        )
+
+        with self.assertRaises(ValueError):
+            validate_supervised_task(df, "target", ["x"], "classification")
+
+    def test_small_dataset_is_refused(self):
+        df = pd.DataFrame({"x": range(30), "target": [0, 1] * 15})
+
+        with self.assertRaises(ValueError):
+            validate_supervised_task(df, "target", ["x"], "classification")
+
+    def test_leakage_is_warned(self):
+        df = pd.DataFrame(
+            {
+                "target_copy": range(100),
+                "target": [0, 1] * 50,
+                "x": range(100),
+            }
+        )
+
+        validation = validate_supervised_task(
+            df, "target", ["target_copy", "x"], "classification"
+        )
+
+        self.assertTrue(validation["warnings"])
+
+
+if __name__ == "__main__":
+    unittest.main()
