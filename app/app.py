@@ -161,6 +161,7 @@ if view == "Import":
                 st.success(f"Fichier chargé : {uploaded_file.name}")
             except Exception as error:
                 st.error(str(error))
+    st.stop()
 elif st.session_state["working_df"] is None:
     st.info("Importez un fichier depuis la page Import pour commencer.")
     st.stop()
