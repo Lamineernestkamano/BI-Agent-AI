@@ -27,6 +27,17 @@ from analyzer import (
     summarize_immediate_diagnostics
 )
 
+try:
+    from .agent import DataAnalysisAgent
+    from .agent_tools import ToolRegistry
+    from .agent_ui import append_chat_history, format_tool_calls
+    from .ollama_client import OllamaClient
+except ImportError:
+    from agent import DataAnalysisAgent
+    from agent_tools import ToolRegistry
+    from agent_ui import append_chat_history, format_tool_calls
+    from ollama_client import OllamaClient
+
 
 # Configuration de la page
 st.set_page_config(
@@ -47,6 +58,7 @@ st.session_state.setdefault("pending_df", None)
 st.session_state.setdefault("file_hash", None)
 st.session_state.setdefault("uploader_version", 0)
 st.session_state.setdefault("uploaded_filename", None)
+st.session_state.setdefault("agent_chat_history", [])
 
 if "session_restored" not in st.session_state:
     saved_data = load_session(session_id)
@@ -76,9 +88,11 @@ if st.button("Terminer la session"):
         "file_hash",
         "uploaded_filename",
         "session_restored",
+        "agent_chat_history",
     ]:
         st.session_state.pop(key, None)
 
+    st.session_state["agent_chat_history"] = []
     st.session_state["uploader_version"] += 1
 
     if "sid" in st.query_params:
@@ -557,6 +571,56 @@ if (
         st.json(report["numeric_statistics"])
 
         # Sauvegarde automatique de la session
+        st.header("Agent IA local")
+        ollama_url = st.text_input(
+            "URL Ollama",
+            value="http://localhost:11434",
+            key="ollama_url",
+        )
+        ollama_model = st.text_input(
+            "Modèle Ollama",
+            value="qwen2.5:7b",
+            key="ollama_model",
+        )
+
+        for message in st.session_state["agent_chat_history"]:
+            with st.chat_message(message["role"]):
+                st.write(message["content"])
+
+        question = st.chat_input("Posez une question sur les données importées")
+        if question:
+            st.session_state["agent_chat_history"] = append_chat_history(
+                st.session_state["agent_chat_history"],
+                {"role": "user", "content": question},
+            )
+
+            try:
+                agent = DataAnalysisAgent(
+                    ToolRegistry(df),
+                    OllamaClient(url=ollama_url, model=ollama_model),
+                )
+                result = agent.answer(
+                    question,
+                    st.session_state["agent_chat_history"][:-1],
+                )
+            except Exception as error:
+                result = None
+                st.error(str(error))
+
+            if result is not None:
+                if result.error:
+                    assistant_content = f"Erreur : {result.error}"
+                else:
+                    assistant_content = (
+                        f"{result.answer}\n\n"
+                        f"{format_tool_calls(result.tool_calls)}"
+                    )
+                st.session_state["agent_chat_history"] = append_chat_history(
+                    st.session_state["agent_chat_history"],
+                    {"role": "assistant", "content": assistant_content},
+                )
+                st.rerun()
+
         save_session(session_id, {
             "original_df": st.session_state["original_df"],
             "working_df": st.session_state["working_df"],
