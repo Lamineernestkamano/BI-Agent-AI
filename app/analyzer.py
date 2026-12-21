@@ -157,6 +157,28 @@ def detect_outliers(df: pd.DataFrame) -> list:
 
     return results
 
+
+def summarize_immediate_diagnostics(df: pd.DataFrame) -> dict:
+    """Retourne les indicateurs immédiats affichés après l'import."""
+
+    outliers = detect_outliers(df)
+    duplicate_mask = df.duplicated(keep=False)
+
+    return {
+        "missing_count": int(df.isnull().sum().sum()),
+        "missing_by_column": {
+            str(column): int(count)
+            for column, count in df.isnull().sum().items()
+            if int(count) > 0
+        },
+        "duplicate_count": int(df.duplicated(keep="first").sum()),
+        "duplicate_rows": df[duplicate_mask].head(100).to_dict(orient="records"),
+        "outlier_count": sum(
+            int(result["outlier_count"]) for result in outliers
+        ),
+        "outlier_details": outliers,
+    }
+
 def detect_invalid_values(df: pd.DataFrame) -> list:
     """
     Détecte les valeurs numériques négatives.

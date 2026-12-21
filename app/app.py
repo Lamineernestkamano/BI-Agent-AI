@@ -23,7 +23,8 @@ from analyzer import (
     detect_duplicates,
     calculate_quality_score,
     detect_numeric_text_columns,
-    fill_missing_values
+    fill_missing_values,
+    summarize_immediate_diagnostics
 )
 
 
@@ -136,6 +137,54 @@ if (
         report = analyze_dataframe(df)
 
         st.success("Fichier analysé avec succès.")
+
+        # Diagnostics immédiats après l'import
+        diagnostics = summarize_immediate_diagnostics(df)
+        st.header("Diagnostics immédiats")
+
+        diagnostic_columns = st.columns(3)
+        diagnostic_columns[0].metric(
+            "Doublons",
+            diagnostics["duplicate_count"]
+        )
+        diagnostic_columns[1].metric(
+            "Valeurs aberrantes",
+            diagnostics["outlier_count"]
+        )
+        diagnostic_columns[2].metric(
+            "Valeurs manquantes",
+            diagnostics["missing_count"]
+        )
+
+        with st.expander("Voir les doublons"):
+            if diagnostics["duplicate_rows"]:
+                st.dataframe(
+                    pd.DataFrame(diagnostics["duplicate_rows"]),
+                    use_container_width=True
+                )
+            else:
+                st.success("Aucun doublon détecté.")
+
+        with st.expander("Voir les valeurs aberrantes"):
+            if diagnostics["outlier_details"]:
+                st.dataframe(
+                    pd.DataFrame(diagnostics["outlier_details"]),
+                    use_container_width=True
+                )
+            else:
+                st.success("Aucune valeur aberrante détectée.")
+
+        with st.expander("Voir les valeurs manquantes"):
+            if diagnostics["missing_by_column"]:
+                st.dataframe(
+                    pd.DataFrame([
+                        {"column": column, "missing_count": count}
+                        for column, count in diagnostics["missing_by_column"].items()
+                    ]),
+                    use_container_width=True
+                )
+            else:
+                st.success("Aucune valeur manquante détectée.")
 
         # Indicateurs clés
         st.header("Indicateurs clés")
