@@ -1,12 +1,13 @@
 # BI Agent AI
 
-Application Streamlit locale pour analyser des fichiers CSV/XLSX, afficher les diagnostics de qualité et interroger les données avec un agent local Ollama.
+Application Streamlit locale pour analyser des fichiers CSV/XLSX, afficher les diagnostics de qualité, interroger les données avec un agent local Ollama et mobiliser six experts spécialisés (Analyst, Data Scientist, Machine Learning, Qualité, BI, Statistique).
 
 ## Prérequis
 
 - Windows 10/11
 - Python 3.10 ou supérieur
-- Ollama installé pour le chat agentique
+- Dépendances Python déclarées dans `requirements.txt` (Streamlit, pandas, Plotly, openpyxl, scikit-learn)
+- Ollama (optionnel) pour le chat agentique, le chat expert et le routage ; les analyses locales et le Machine Learning fonctionnent sans Ollama
 
 ## Installation
 
@@ -18,6 +19,8 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
+
+`scikit-learn` est installé via `requirements.txt` pour l’entraînement supervisé.
 
 Installer un modèle Ollama, par exemple :
 
@@ -31,9 +34,19 @@ ollama pull qwen2.5:7b
 streamlit run app/app.py
 ```
 
-L’application présente une navigation latérale : Import, Vue d’ensemble, Qualité, Visualisations et Assistant.
+L’application présente une navigation latérale : Import, Vue d’ensemble, Qualité, Visualisations, Experts et Assistant.
 
 Après l’import d’un CSV/XLSX, les compteurs de doublons, valeurs manquantes et valeurs aberrantes sont disponibles dans les vues Qualité/Vue d’ensemble. La page Visualisations propose automatiquement des graphiques adaptés aux types de colonnes. La page Assistant propose des questions pertinentes et accepte les questions saisies par l’utilisateur.
+
+### Page Experts
+
+La page Experts regroupe six experts locaux : Analyst (`data_analyst`), Data Scientist (`data_scientist`), Machine Learning (`machine_learning`), Qualité (`data_quality`), BI (`business_intelligence`) et Statistique (`statistics`). Chaque expert expose son périmètre, des exemples de questions et la liste fermée de ses outils autorisés.
+
+- **Sélection directe ou routage** : choisissez un expert puis échangez dans son chat, ou saisissez une question dans le routeur pour qu’un expert autorisé soit proposé. Si Ollama est indisponible ou renvoie une réponse invalide, le routage bascule vers une sélection manuelle et le chat utilise un modèle local de secours sans prétendre qu’une explication IA a été produite.
+- **Outils bornés** : Ollama peut choisir uniquement un outil autorisé pour l’expert ; les arguments sont validés localement (colonnes, limites, opérations) et aucun code arbitraire ou expression pandas n’est exécuté. Les lignes brutes du DataFrame ne sont jamais transmises à Ollama : seuls les métadonnées, agrégats et résultats d’outils le sont.
+- **Machine Learning explicite** : en sélectionnant l’expert Machine Learning, l’utilisateur configure le formulaire (tâche classification ou régression, cible, features, part de test — 20 % par défaut —, modèle de base) puis doit cocher une confirmation avant tout entraînement. Le chat expert n’entraîne jamais de modèle automatiquement.
+- **Workflow supervisé** : classification (régression logistique ou forêt aléatoire) et régression (régression linéaire ou forêt aléatoire), avec split reproductible (seed fixe `42`). Les seuils prudents imposent au moins 100 lignes et au moins 20 observations par classe en classification. Les métriques (accuracy, précision, rappel, F1 et matrice de confusion ; MAE, RMSE, R²) et les avertissements de fuite potentielle sont affichés avec la taille du split.
+- **Prédiction et session** : une prédiction sur saisie est proposée après entraînement (les valeurs catégorielles sont choisies dans une liste et les nombres décimaux avec virgule sont acceptés). Le modèle reste uniquement en mémoire de session : aucune persistance permanente ni export n’est disponible, et il est réinitialisé au changement de fichier ou de données de travail.
 
 Le chat utilise Ollama à `http://localhost:11434` avec `qwen2.5:7b` par défaut. Les chiffres sont produits par les outils pandas locaux ; Ollama sert à expliquer les résultats.
 
@@ -47,6 +60,9 @@ python -m unittest discover -s tests -p "test*.py" -v
 
 - Les fichiers sont traités localement par l’application.
 - Aucun fournisseur IA externe n’est requis.
-- Ollama doit être démarré pour utiliser le chat.
-- L’agent est limité à des outils d’analyse locaux autorisés ; il ne peut pas exécuter du code arbitraire ou modifier les données automatiquement.
+- Ollama est optionnel : le chat agentique, le chat expert et le routage nécessitent Ollama ; les analyses locales, les outils experts et le Machine Learning restent disponibles avec un fallback local explicite en cas d’indisponibilité.
+- L’agent et les experts sont limités à des outils d’analyse locaux autorisés ; ils ne peuvent pas exécuter du code arbitraire ou modifier les données automatiquement.
+- Ollama ne reçoit jamais les lignes brutes du DataFrame ; seuls des métadonnées, agrégats, métriques et résultats bornés d’outils lui sont transmis pour les explications.
+- Le Machine Learning se limite à la classification et à la régression supervisées de base (pas de clustering, pas de tuning/GridSearchCV).
+- Les modèles entraînés restent en mémoire de session uniquement ; aucune persistance permanente ni export n’est proposé dans cette version.
 - Les sessions sont temporaires et ne constituent pas une persistance des données à long terme.
