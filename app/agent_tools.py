@@ -36,12 +36,26 @@ class ToolRegistry:
             "numeric_statistics": self.numeric_statistics,
             "preview": self.preview,
         }
+        self.allowed_arguments = {
+            "dataset_summary": set(),
+            "column_types": set(),
+            "missing_values": set(),
+            "duplicates": set(),
+            "outliers": set(),
+            "numeric_statistics": {"column"},
+            "preview": {"limit"},
+        }
 
     def execute(self, name: str, arguments: dict) -> dict:
         if name not in self.tools:
             raise ValueError(f"Outil non autorisé : {name}")
         if not isinstance(arguments, dict):
             raise ValueError("Les arguments doivent être un objet.")
+        unknown_arguments = set(arguments) - self.allowed_arguments[name]
+        if unknown_arguments:
+            raise ValueError(
+                "Arguments non autorisés : " + ", ".join(sorted(unknown_arguments))
+            )
         return json_safe(self.tools[name](arguments))
 
     def dataset_summary(self, arguments: dict) -> dict:
@@ -78,7 +92,16 @@ class ToolRegistry:
         }
 
     def outliers(self, arguments: dict) -> dict:
-        return {"outliers": detect_outliers(self.df)}
+        outliers = detect_outliers(self.df)
+        bounded = []
+        for detail in outliers:
+            values = detail["outlier_values"]
+            bounded.append({
+                **detail,
+                "outlier_values": values[:20],
+                "outlier_values_truncated": len(values) > 20,
+            })
+        return {"outliers": bounded}
 
     def numeric_statistics(self, arguments: dict) -> dict:
         column = arguments.get("column")

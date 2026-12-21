@@ -29,6 +29,10 @@ class TestAgentTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.registry.execute("numeric_statistics", {"column": "missing"})
 
+    def test_unknown_arguments_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.registry.execute("dataset_summary", {"unexpected": True})
+
     def test_preview_is_bounded(self):
         df = pd.DataFrame({"value": range(100)})
         registry = ToolRegistry(df)
@@ -43,6 +47,13 @@ class TestAgentTools(unittest.TestCase):
         result = registry.execute("outliers", {})
 
         self.assertEqual(result["outliers"], [])
+
+    def test_outlier_preview_is_bounded(self):
+        df = pd.DataFrame({"value": [1] * 50 + [100] * 30})
+        result = ToolRegistry(df).execute("outliers", {})
+
+        for detail in result["outliers"]:
+            self.assertLessEqual(len(detail["outlier_values"]), 20)
 
 
 if __name__ == "__main__":

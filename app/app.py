@@ -1,5 +1,6 @@
 
 import hashlib
+import os
 
 import streamlit as st
 import pandas as pd
@@ -574,12 +575,12 @@ if (
         st.header("Agent IA local")
         ollama_url = st.text_input(
             "URL Ollama",
-            value="http://localhost:11434",
+            value=os.getenv("OLLAMA_URL", "http://localhost:11434"),
             key="ollama_url",
         )
         ollama_model = st.text_input(
             "Modèle Ollama",
-            value="qwen2.5:7b",
+            value=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"),
             key="ollama_model",
         )
 

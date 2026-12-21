@@ -2,9 +2,14 @@ import io
 import json
 import unittest
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
-from app.ollama_client import OllamaClient, OllamaUnavailableError
+from app.ollama_client import (
+    OllamaClient,
+    OllamaModelNotFoundError,
+    OllamaResponseError,
+    OllamaUnavailableError,
+)
 
 
 class FakeResponse(io.BytesIO):
@@ -42,6 +47,39 @@ class TestOllamaClient(unittest.TestCase):
             OllamaClient().chat([
                 {"role": "user", "content": "Bonjour"}
             ])
+
+    def test_environment_configuration_is_used(self):
+        from unittest.mock import patch
+
+        with patch.dict(
+            "os.environ",
+            {"OLLAMA_URL": "http://ollama.local:11434", "OLLAMA_MODEL": "mistral"},
+        ):
+            client = OllamaClient()
+
+        self.assertEqual(client.url, "http://ollama.local:11434")
+        self.assertEqual(client.model, "mistral")
+
+    @patch("app.ollama_client.urlopen")
+    def test_invalid_json_is_response_error(self, urlopen):
+        urlopen.return_value = FakeResponse(b"not json")
+
+        with self.assertRaises(OllamaResponseError):
+            OllamaClient().chat([{"role": "user", "content": "Bonjour"}])
+
+    @patch(
+        "app.ollama_client.urlopen",
+        side_effect=HTTPError(
+            "http://localhost:11434/api/chat",
+            404,
+            "model not found",
+            {},
+            None,
+        ),
+    )
+    def test_model_not_found_is_distinct(self, urlopen):
+        with self.assertRaises(OllamaModelNotFoundError):
+            OllamaClient().chat([{"role": "user", "content": "Bonjour"}])
 
 
 if __name__ == "__main__":

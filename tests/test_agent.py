@@ -2,7 +2,11 @@ import unittest
 
 import pandas as pd
 
-from app.agent import DataAnalysisAgent, OllamaUnavailableError
+from app.agent import (
+    DataAnalysisAgent,
+    OllamaResponseError,
+    OllamaUnavailableError,
+)
 from app.agent_tools import ToolRegistry
 
 
@@ -72,6 +76,17 @@ class TestDataAnalysisAgent(unittest.TestCase):
 
         self.assertIsNotNone(result.error)
         self.assertIn("indisponible", result.error.lower())
+
+    def test_invalid_ollama_response_is_not_outage(self):
+        ollama = FakeOllama([OllamaResponseError("réponse invalide")])
+
+        result = DataAnalysisAgent(self.registry, ollama).answer(
+            "Résume",
+            [],
+        )
+
+        self.assertIn("réponse", result.error.lower())
+        self.assertNotIn("indisponible", result.error.lower())
 
 
 if __name__ == "__main__":

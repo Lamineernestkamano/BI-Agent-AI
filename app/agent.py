@@ -85,10 +85,15 @@ class DataAnalysisAgent:
             ]
             try:
                 answer = self.ollama_client.chat(final_messages)
-            except (OllamaUnavailableError, OllamaResponseError) as error:
+            except OllamaUnavailableError as error:
                 return AgentResult(
                     tool_calls=tool_calls,
                     error=f"Ollama est indisponible: {error}",
+                )
+            except OllamaResponseError as error:
+                return AgentResult(
+                    tool_calls=tool_calls,
+                    error=str(error),
                 )
             return AgentResult(answer=answer, tool_calls=tool_calls)
 
@@ -97,6 +102,8 @@ class DataAnalysisAgent:
                 {"role": "system", "content": "Répondez à partir des données disponibles sans inventer de chiffres."},
                 {"role": "user", "content": question},
             ])
-        except (OllamaUnavailableError, OllamaResponseError) as error:
+        except OllamaUnavailableError as error:
             return AgentResult(error=f"Ollama est indisponible: {error}")
+        except OllamaResponseError as error:
+            return AgentResult(error=str(error))
         return AgentResult(answer=answer)

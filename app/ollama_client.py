@@ -1,6 +1,6 @@
 import json
 import os
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -9,6 +9,10 @@ class OllamaUnavailableError(RuntimeError):
 
 
 class OllamaResponseError(RuntimeError):
+    pass
+
+
+class OllamaModelNotFoundError(RuntimeError):
     pass
 
 
@@ -44,11 +48,27 @@ class OllamaClient:
 
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
-                body = json.loads(response.read().decode("utf-8"))
+                raw_body = response.read().decode("utf-8")
+        except HTTPError as error:
+            if error.code == 404:
+                raise OllamaModelNotFoundError(
+                    f"Le modèle Ollama '{self.model}' est introuvable."
+                ) from error
+            raise OllamaUnavailableError(
+                "Ollama est indisponible. Vérifiez que le service est démarré "
+                "et que l’URL/configuration sont accessibles."
+            ) from error
         except (URLError, TimeoutError, OSError) as error:
             raise OllamaUnavailableError(
                 "Ollama est indisponible. Vérifiez que le service est démarré "
                 "et que l’URL/configuration sont accessibles."
+            ) from error
+
+        try:
+            body = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise OllamaResponseError(
+                "Ollama a renvoyé une réponse invalide."
             ) from error
 
         try:
