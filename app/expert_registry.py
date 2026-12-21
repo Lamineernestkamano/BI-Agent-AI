@@ -13,9 +13,9 @@ EXPERTS = {
             "Aggregate revenue by region.",
         ],
         "allowed_tools": [
-            "dataset_summary",
-            "preview",
-            "profile",
+            "dataset_profile",
+            "numeric_summary",
+            "categorical_summary",
             "aggregate",
             "filter",
         ],
@@ -29,10 +29,9 @@ EXPERTS = {
             "Prepare segments for analysis.",
         ],
         "allowed_tools": [
-            "correlations",
-            "segmentation",
-            "data_diagnostics",
-            "analysis_preparation",
+            "correlation_summary",
+            "descriptive_statistics",
+            "normality_test",
         ],
     },
     "machine_learning": {
@@ -58,8 +57,8 @@ EXPERTS = {
             "Find duplicate and missing records.",
         ],
         "allowed_tools": [
-            "missing_values",
-            "duplicates",
+            "missing_summary",
+            "duplicate_summary",
             "outliers",
             "unused_columns",
             "quality_recommendations",
@@ -74,7 +73,7 @@ EXPERTS = {
             "Summarize sales by month.",
         ],
         "allowed_tools": [
-            "chart_recommendation",
+            "chart_recommendations",
             "aggregate",
             "dashboard_metrics",
         ],
@@ -89,7 +88,8 @@ EXPERTS = {
         ],
         "allowed_tools": [
             "descriptive_statistics",
-            "correlations",
+            "correlation_summary",
+            "normality_test",
             "safe_statistical_test",
         ],
     },
