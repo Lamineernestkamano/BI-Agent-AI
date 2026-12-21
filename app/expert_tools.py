@@ -5,6 +5,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from app.expert_registry import get_expert
+
 
 MAX_ITEMS = 20
 
@@ -39,11 +41,15 @@ class ExpertTools:
             raise TypeError("df must be a pandas DataFrame")
         self.df = df
 
-    def execute(self, name, arguments=None):
+    def execute(self, name, arguments=None, expert_id=None):
         if arguments is None:
             arguments = {}
         if not isinstance(arguments, dict):
             raise ValueError("Les arguments doivent être un objet.")
+        if expert_id is not None:
+            expert = get_expert(expert_id)
+            if expert is None:
+                raise ValueError(f"Expert inconnu : {expert_id}")
         tools = {
             "dataset_profile": (self.dataset_profile, set()),
             "missing_summary": (self.missing_summary, {"column"}),
@@ -71,6 +77,19 @@ class ExpertTools:
             "profile": (self.dataset_profile, set()),
             "descriptive": (self.descriptive_statistics, {"columns", "column"}),
         }
+        canonical_names = {
+            "dataset_summary": "dataset_profile",
+            "missing_values": "missing_summary",
+            "duplicates": "duplicate_summary",
+            "numeric_statistics": "numeric_summary",
+            "correlations": "correlation_summary",
+            "chart_recommendation": "chart_recommendations",
+            "profile": "dataset_profile",
+            "descriptive": "descriptive_statistics",
+        }
+        canonical_name = canonical_names.get(name, name)
+        if expert_id is not None and canonical_name not in expert["allowed_tools"]:
+            raise ValueError(f"Outil non autorisé pour l'expert : {name}")
         if name not in tools:
             raise ValueError(f"Outil non autorisé : {name}")
         tool, allowed_arguments = tools[name]
@@ -96,7 +115,10 @@ class ExpertTools:
         return list(dict.fromkeys(columns))[:MAX_ITEMS]
 
     def dataset_profile(self, arguments):
-        dtypes = {str(column): str(dtype) for column, dtype in self.df.dtypes.items()}
+        dtypes = {
+            str(column): str(dtype)
+            for column, dtype in list(self.df.dtypes.items())[:MAX_ITEMS]
+        }
         columns = list(self.df.columns[:MAX_ITEMS])
         missing = int(self.df.isna().sum().sum())
         return {
@@ -106,6 +128,7 @@ class ExpertTools:
             "total_columns": int(len(self.df.columns)),
             "columns": [str(column) for column in columns],
             "dtypes": dtypes,
+            "dtypes_truncated": len(self.df.columns) > MAX_ITEMS,
             "missing_cells": missing,
             "duplicate_rows": int(self.df.duplicated(keep=False).sum()),
             "columns_truncated": len(self.df.columns) > MAX_ITEMS,
@@ -463,5 +486,5 @@ ExpertToolRegistry = ExpertTools
 ToolRegistry = ExpertTools
 
 
-def execute_expert_tool(df, name, arguments=None):
-    return ExpertTools(df).execute(name, arguments)
+def execute_expert_tool(df, name, arguments=None, expert_id=None):
+    return ExpertTools(df).execute(name, arguments, expert_id=expert_id)

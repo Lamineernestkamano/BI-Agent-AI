@@ -52,6 +52,31 @@ class TestExpertTools(unittest.TestCase):
         categorical = tools.execute("categorical_summary", {"column": "category", "limit": 500})
         self.assertLessEqual(len(categorical["categories"]), 20)
 
+    def test_dataset_profile_dtypes_are_bounded_with_truncation(self):
+        df = pd.DataFrame({f"column_{index}": [index] for index in range(25)})
+
+        profile = ExpertTools(df).execute("dataset_profile", {})
+
+        self.assertLessEqual(len(profile["dtypes"]), 20)
+        self.assertTrue(profile["dtypes_truncated"])
+
+    def test_expert_id_enforces_registry_allowed_tools(self):
+        tools = ExpertTools(self.df)
+
+        profile = tools.execute("dataset_profile", {}, expert_id="data_analyst")
+        self.assertEqual(profile["row_count"], 4)
+
+        with self.assertRaises(ValueError):
+            tools.execute("correlation_summary", {"columns": ["value", "score"]}, expert_id="data_analyst")
+        with self.assertRaises(ValueError):
+            tools.execute("dataset_profile", {}, expert_id="unknown_expert")
+
+    def test_machine_learning_future_tools_are_not_required_by_execute(self):
+        tools = ExpertTools(self.df)
+
+        with self.assertRaises(ValueError):
+            tools.execute("validate_supervised_task", {}, expert_id="machine_learning")
+
     def test_outliers_and_unused_columns_are_bounded_and_aggregate(self):
         df = pd.DataFrame({
             "normal": [1.0, 1.0, 1.0, 1.0, 100.0],

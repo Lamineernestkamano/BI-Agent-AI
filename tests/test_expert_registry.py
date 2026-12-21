@@ -55,6 +55,14 @@ class TestExpertRegistry(unittest.TestCase):
         self.assertNotIn("Mutate returned examples.", fresh_data_analyst["examples"])
         self.assertNotIn("mutated_tool", fresh_data_analyst["allowed_tools"])
 
+    def test_machine_learning_registry_may_contain_future_tools(self):
+        expert = get_expert("machine_learning")
+
+        self.assertEqual(
+            expert["allowed_tools"],
+            ["validate_supervised_task", "train_supervised_model", "predict"],
+        )
+
 
 class FakeOllama:
     def __init__(self, response):
