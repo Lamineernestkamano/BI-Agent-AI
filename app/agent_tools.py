@@ -1,0 +1,101 @@
+import math
+
+import pandas as pd
+
+try:
+    from .analyzer import analyze_dataframe, detect_duplicates, detect_outliers
+except ImportError:
+    from analyzer import analyze_dataframe, detect_duplicates, detect_outliers
+
+
+def json_safe(value):
+    if hasattr(value, "item"):
+        return json_safe(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(key): json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(item) for item in value]
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if pd.isna(value):
+        return None
+    return value
+
+
+class ToolRegistry:
+    def __init__(self, df: pd.DataFrame):
+        self.df = df
+        self.tools = {
+            "dataset_summary": self.dataset_summary,
+            "column_types": self.column_types,
+            "missing_values": self.missing_values,
+            "duplicates": self.duplicates,
+            "outliers": self.outliers,
+            "numeric_statistics": self.numeric_statistics,
+            "preview": self.preview,
+        }
+
+    def execute(self, name: str, arguments: dict) -> dict:
+        if name not in self.tools:
+            raise ValueError(f"Outil non autorisé : {name}")
+        if not isinstance(arguments, dict):
+            raise ValueError("Les arguments doivent être un objet.")
+        return json_safe(self.tools[name](arguments))
+
+    def dataset_summary(self, arguments: dict) -> dict:
+        report = analyze_dataframe(self.df)
+        return {
+            "total_rows": report["overview"]["total_rows"],
+            "total_columns": report["overview"]["total_columns"],
+            "duplicate_rows": report["overview"]["duplicate_rows"],
+        }
+
+    def column_types(self, arguments: dict) -> dict:
+        return {
+            "columns": [
+                {"name": str(column), "type": str(dtype)}
+                for column, dtype in self.df.dtypes.items()
+            ]
+        }
+
+    def missing_values(self, arguments: dict) -> dict:
+        counts = self.df.isnull().sum()
+        return {
+            "missing_by_column": [
+                {"column": str(column), "missing_count": int(count)}
+                for column, count in counts.items()
+                if int(count) > 0
+            ]
+        }
+
+    def duplicates(self, arguments: dict) -> dict:
+        result = detect_duplicates(self.df)
+        return {
+            "duplicate_count": result["duplicate_count"],
+            "rows": result["duplicate_rows"].head(20).to_dict(orient="records"),
+        }
+
+    def outliers(self, arguments: dict) -> dict:
+        return {"outliers": detect_outliers(self.df)}
+
+    def numeric_statistics(self, arguments: dict) -> dict:
+        column = arguments.get("column")
+        if column is not None:
+            if column not in self.df.columns:
+                raise ValueError(f"Colonne introuvable : {column}")
+            if not pd.api.types.is_numeric_dtype(self.df[column]):
+                raise ValueError(f"La colonne n'est pas numérique : {column}")
+            values = self.df[[column]].describe().to_dict()
+            return {str(column): values[column]}
+
+        numeric_df = self.df.select_dtypes(include="number")
+        return numeric_df.describe().to_dict()
+
+    def preview(self, arguments: dict) -> dict:
+        limit = arguments.get("limit", 10)
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValueError("La limite doit être un entier.")
+        limit = max(0, min(limit, 20))
+        return {"rows": self.df.head(limit).to_dict(orient="records")}
