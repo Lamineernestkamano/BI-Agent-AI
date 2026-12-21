@@ -31,9 +31,20 @@ class TestOllamaClient(unittest.TestCase):
 
     @patch("app.ollama_client.urlopen")
     def test_valid_chat_response(self, urlopen):
-        payload = json.dumps({
-            "message": {"role": "assistant", "content": "Analyse terminée."}
-        }).encode("utf-8")
+        payload = b"".join(
+            json.dumps(chunk).encode("utf-8") + b"\n"
+            for chunk in (
+                {
+                    "message": {"role": "assistant", "content": "Analyse "},
+                    "done": False,
+                },
+                {
+                    "message": {"role": "assistant", "content": "terminée."},
+                    "done": False,
+                },
+                {"message": {"role": "assistant", "content": ""}, "done": True},
+            )
+        )
         urlopen.return_value = FakeResponse(payload)
 
         response = OllamaClient().chat([
@@ -41,6 +52,44 @@ class TestOllamaClient(unittest.TestCase):
         ])
 
         self.assertEqual(response, "Analyse terminée.")
+        request = urlopen.call_args.args[0]
+        sent_payload = json.loads(request.data.decode("utf-8"))
+        self.assertTrue(sent_payload["stream"])
+
+    @patch("app.ollama_client.urlopen")
+    def test_timeout_during_stream_is_a_timeout(self, urlopen):
+        class TimeoutDuringStreamResponse(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                self.close()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                raise TimeoutError("timed out")
+
+        urlopen.return_value = TimeoutDuringStreamResponse(b"")
+
+        with self.assertRaises(OllamaTimeoutError) as context:
+            OllamaClient(timeout_seconds=5).chat([
+                {"role": "user", "content": "Bonjour"}
+            ])
+
+        self.assertIn("délai", str(context.exception).lower())
+        self.assertNotIn("indisponible", str(context.exception).lower())
+
+    @patch("app.ollama_client.urlopen")
+    def test_stream_error_payload_is_response_error(self, urlopen):
+        payload = json.dumps({"error": "context length exceeded"}).encode("utf-8")
+        urlopen.return_value = FakeResponse(payload + b"\n")
+
+        with self.assertRaises(OllamaResponseError):
+            OllamaClient().chat([
+                {"role": "user", "content": "Bonjour"}
+            ])
 
     @patch("app.ollama_client.urlopen", side_effect=URLError("offline"))
     def test_unavailable_ollama_is_explicit(self, urlopen):

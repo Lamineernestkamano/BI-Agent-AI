@@ -59,7 +59,7 @@ class OllamaClient:
         payload = json.dumps({
             "model": self.model,
             "messages": messages,
-            "stream": False,
+            "stream": True,
         }).encode("utf-8")
         request = Request(
             f"{self.url}/api/chat",
@@ -68,9 +68,54 @@ class OllamaClient:
             method="POST",
         )
 
+        content_parts = []
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
-                raw_body = response.read().decode("utf-8")
+                for raw_line in response:
+                    try:
+                        if isinstance(raw_line, bytes):
+                            line = raw_line.decode("utf-8").strip()
+                        else:
+                            line = str(raw_line).strip()
+                    except UnicodeDecodeError as error:
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        ) from error
+                    if not line:
+                        continue
+                    try:
+                        body = json.loads(line)
+                    except json.JSONDecodeError as error:
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        ) from error
+                    if not isinstance(body, dict) or body.get("error"):
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        )
+                    message = body.get("message")
+                    if message is None:
+                        if body.get("done") is True:
+                            continue
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        )
+                    if not isinstance(message, dict):
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        )
+                    chunk = message.get("content")
+                    if chunk is None:
+                        if body.get("done") is True:
+                            continue
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        )
+                    if not isinstance(chunk, str):
+                        raise OllamaResponseError(
+                            "Ollama a renvoyé une réponse invalide."
+                        )
+                    content_parts.append(chunk)
         except HTTPError as error:
             if error.code == 404:
                 raise OllamaModelNotFoundError(
@@ -90,21 +135,8 @@ class OllamaClient:
                 "et que l’URL/configuration sont accessibles."
             ) from error
 
-        try:
-            body = json.loads(raw_body)
-        except (json.JSONDecodeError, UnicodeDecodeError) as error:
-            raise OllamaResponseError(
-                "Ollama a renvoyé une réponse invalide."
-            ) from error
-
-        try:
-            content = body["message"]["content"]
-        except (KeyError, TypeError) as error:
-            raise OllamaResponseError(
-                "Ollama a renvoyé une réponse invalide."
-            ) from error
-
-        if not isinstance(content, str) or not content.strip():
+        content = "".join(content_parts)
+        if not content.strip():
             raise OllamaResponseError("Ollama a renvoyé une réponse vide.")
 
         return content
