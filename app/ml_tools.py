@@ -26,6 +26,27 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 SEED = 42
 MIN_ROWS = 100
 MIN_CLASS_ROWS = 20
+CLASSIFICATION_LABEL_KINDS = {
+    "boolean",
+    "bytes",
+    "floating",
+    "integer",
+    "mixed-integer-float",
+    "string",
+}
+
+
+def _validate_classification_labels(target, series):
+    non_null = series.dropna()
+    inferred_kind = pd.api.types.infer_dtype(non_null, skipna=True)
+    if inferred_kind == "categorical":
+        categories = pd.Series(list(non_null.cat.categories), dtype=object)
+        inferred_kind = pd.api.types.infer_dtype(categories, skipna=True)
+    if inferred_kind not in CLASSIFICATION_LABEL_KINDS:
+        raise ValueError(
+            f"Classification target '{target}' must contain a single compatible "
+            f"label type (found {inferred_kind})"
+        )
 
 
 def _json_value(value):
@@ -86,6 +107,7 @@ def validate_supervised_task(df, target, features, task):
             warnings.append(f"Identifier feature '{feature}' may leak row identity")
 
     if task == "classification":
+        _validate_classification_labels(target, df[target])
         counts = df[target].dropna().value_counts()
         rare = counts[counts < MIN_CLASS_ROWS]
         if rare.empty:
@@ -132,9 +154,8 @@ def train_supervised_model(
     task,
     test_size=0.2,
     model=None,
-    seed=SEED,
 ):
-    """Train an in-memory base supervised model and return its metrics."""
+    """Train an in-memory base supervised model with fixed SEED and return its metrics."""
     validation = validate_supervised_task(df, target, features, task)
     task = validation["task"]
 

@@ -77,6 +77,23 @@ class TestMlTools(unittest.TestCase):
 
         self.assertTrue(validation["warnings"])
 
+    def test_seed_is_fixed_and_custom_seed_is_not_silently_ignored(self):
+        df = pd.DataFrame({"x": range(100), "target": [0, 1] * 50})
+
+        with self.assertRaises(TypeError):
+            train_supervised_model(df, "target", ["x"], "classification", seed=7)
+
+    def test_mixed_type_classification_target_is_refused(self):
+        df = pd.DataFrame({
+            "x": range(100),
+            "target": [1] * 50 + ["a"] * 50,
+        })
+
+        with self.assertRaises(ValueError):
+            validate_supervised_task(df, "target", ["x"], "classification")
+        with self.assertRaises(ValueError):
+            train_supervised_model(df, "target", ["x"], "classification")
+
 
 if __name__ == "__main__":
     unittest.main()
