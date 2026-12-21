@@ -31,7 +31,11 @@ ollama pull qwen2.5:7b
 streamlit run app/app.py
 ```
 
-L’application affiche immédiatement les compteurs de doublons, valeurs manquantes et valeurs aberrantes après l’import d’un CSV/XLSX. La section Agent IA utilise Ollama à `http://localhost:11434` avec `qwen2.5:7b` par défaut ; l’URL et le modèle peuvent être modifiés dans l’interface.
+L’application présente une navigation latérale : Import, Vue d’ensemble, Qualité, Visualisations et Assistant.
+
+Après l’import d’un CSV/XLSX, les compteurs de doublons, valeurs manquantes et valeurs aberrantes sont disponibles dans les vues Qualité/Vue d’ensemble. La page Visualisations propose automatiquement des graphiques adaptés aux types de colonnes. La page Assistant propose des questions pertinentes et accepte les questions saisies par l’utilisateur.
+
+Le chat utilise Ollama à `http://localhost:11434` avec `qwen2.5:7b` par défaut. Les chiffres sont produits par les outils pandas locaux ; Ollama sert à expliquer les résultats.
 
 ## Tests
 
