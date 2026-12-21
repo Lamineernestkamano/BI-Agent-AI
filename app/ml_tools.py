@@ -1,5 +1,6 @@
 """Prudential base workflows for supervised machine-learning tasks."""
 
+import math
 import numbers
 
 import numpy as np
@@ -57,6 +58,30 @@ def _json_value(value):
     if isinstance(value, numbers.Real):
         return float(value)
     return value
+
+
+def _category_value(value):
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    return str(value)
+
+
+def validate_test_size(test_size):
+    """Validate a train/test split proportion and return it as a float."""
+    if (
+        isinstance(test_size, bool)
+        or not isinstance(test_size, numbers.Real)
+        or not math.isfinite(float(test_size))
+        or not 0 < float(test_size) < 1
+    ):
+        raise ValueError("test_size must be a number between 0 and 1")
+    return float(test_size)
 
 
 def _normalized_task(task):
@@ -158,9 +183,7 @@ def train_supervised_model(
     """Train an in-memory base supervised model with fixed SEED and return its metrics."""
     validation = validate_supervised_task(df, target, features, task)
     task = validation["task"]
-
-    if not 0 < test_size < 1:
-        raise ValueError("test_size must be between 0 and 1")
+    test_size = validate_test_size(test_size)
 
     safe_features = [column for column in features if column != target]
     if not safe_features:
@@ -170,6 +193,14 @@ def train_supervised_model(
     y = df[target].copy()
     numeric_features = [column for column in safe_features if pd.api.types.is_numeric_dtype(X[column])]
     categorical_features = [column for column in safe_features if column not in numeric_features]
+    feature_kinds = {
+        column: ("numeric" if column in numeric_features else "categorical")
+        for column in safe_features
+    }
+    feature_categories = {
+        column: [_category_value(value) for value in pd.unique(X[column].dropna())]
+        for column in categorical_features
+    }
 
     numeric_steps = [
         ("imputer", SimpleImputer(strategy="median")),
@@ -246,12 +277,117 @@ def train_supervised_model(
         "model": pipeline,
         "pipeline": pipeline,
         "task": task,
+        "target": target,
+        "features": safe_features,
+        "model_name": chosen_model,
+        "feature_kinds": feature_kinds,
+        "feature_categories": feature_categories,
         "metrics": metrics,
         "warnings": validation["warnings"],
-        "test_size": float(test_size),
+        "test_size": test_size,
         "seed": SEED,
         "train_size": len(X_train),
         "test_row_count": len(X_test),
     }
     result.update(metrics)
     return result
+
+
+def _parse_prediction_number(feature, raw):
+    if raw is None or isinstance(raw, bool) or isinstance(raw, (list, tuple, dict, set)):
+        raise ValueError(f"Valeur numérique invalide pour '{feature}'")
+    if isinstance(raw, numbers.Real):
+        number = float(raw)
+    elif isinstance(raw, str):
+        cleaned = (
+            raw.strip()
+            .replace("\u00a0", "")
+            .replace("\u202f", "")
+            .replace(" ", "")
+            .replace(",", ".")
+        )
+        if not cleaned:
+            raise ValueError(f"Valeur numérique invalide pour '{feature}'")
+        try:
+            number = float(cleaned)
+        except ValueError as error:
+            raise ValueError(f"Valeur numérique invalide pour '{feature}'") from error
+    else:
+        raise ValueError(f"Valeur numérique invalide pour '{feature}'")
+    if not math.isfinite(number):
+        raise ValueError(f"Valeur numérique invalide pour '{feature}'")
+    return number
+
+
+def _parse_prediction_category(feature, raw, allowed_categories):
+    if raw is None or isinstance(raw, (list, tuple, dict, set)):
+        raise ValueError(f"Valeur catégorielle invalide pour '{feature}'")
+    if not isinstance(raw, (str, bool, int, float)):
+        raise ValueError(f"Valeur catégorielle invalide pour '{feature}'")
+    if isinstance(raw, float) and not math.isfinite(raw):
+        raise ValueError(f"Valeur catégorielle invalide pour '{feature}'")
+    if isinstance(allowed_categories, (list, tuple)) and allowed_categories:
+        match = None
+        for candidate in allowed_categories:
+            if candidate == raw and (
+                isinstance(candidate, bool) == isinstance(raw, bool)
+            ):
+                match = candidate
+                break
+        if match is None:
+            raise ValueError(f"Valeur inconnue pour la feature '{feature}'")
+        return match
+    return raw
+
+
+def predict_supervised_model(result, values):
+    """Predict a single row with a trained in-memory pipeline after validating inputs."""
+    if not isinstance(result, dict):
+        raise ValueError("Modèle entraîné invalide")
+    pipeline = result.get("pipeline")
+    task = result.get("task")
+    features = result.get("features")
+    feature_kinds = result.get("feature_kinds")
+    if pipeline is None or task not in ("classification", "regression"):
+        raise ValueError("Modèle entraîné invalide")
+    if not isinstance(features, (list, tuple)) or not features:
+        raise ValueError("Features du modèle invalides")
+    if not isinstance(feature_kinds, dict):
+        raise ValueError("Métadonnées des features invalides")
+    if not isinstance(values, dict):
+        raise ValueError("Les valeurs de prédiction doivent être un objet")
+
+    missing = [feature for feature in features if feature not in values]
+    if missing:
+        raise ValueError("Features manquantes : " + ", ".join(str(f) for f in missing))
+    unexpected = [key for key in values if key not in features]
+    if unexpected:
+        raise ValueError("Features inconnues : " + ", ".join(str(k) for k in unexpected))
+
+    categories = result.get("feature_categories")
+    if not isinstance(categories, dict):
+        categories = {}
+    row = {}
+    for feature in features:
+        kind = feature_kinds.get(feature)
+        if kind == "numeric":
+            row[feature] = _parse_prediction_number(feature, values[feature])
+        elif kind == "categorical":
+            row[feature] = _parse_prediction_category(
+                feature, values[feature], categories.get(feature)
+            )
+        else:
+            raise ValueError(f"Type de feature invalide pour '{feature}'")
+
+    frame = pd.DataFrame([row], columns=list(features))
+    try:
+        predicted = pipeline.predict(frame)
+    except Exception as error:
+        raise ValueError(f"Prédiction impossible : {error}") from error
+    if len(predicted) != 1:
+        raise ValueError("Prédiction impossible : sortie inattendue")
+    if task == "classification":
+        prediction = _category_value(predicted[0])
+    else:
+        prediction = _json_value(predicted[0])
+    return {"task": task, "prediction": prediction}

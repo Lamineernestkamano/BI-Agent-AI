@@ -2,7 +2,11 @@ import unittest
 
 import pandas as pd
 
-from app.ml_tools import train_supervised_model, validate_supervised_task
+from app.ml_tools import (
+    predict_supervised_model,
+    train_supervised_model,
+    validate_supervised_task,
+)
 
 
 class TestMlTools(unittest.TestCase):
@@ -93,6 +97,86 @@ class TestMlTools(unittest.TestCase):
             validate_supervised_task(df, "target", ["x"], "classification")
         with self.assertRaises(ValueError):
             train_supervised_model(df, "target", ["x"], "classification")
+
+    def test_trained_result_exposes_prediction_metadata(self):
+        df = pd.DataFrame({
+            "group": ["a", "b"] * 50,
+            "value": list(range(100)),
+            "target": [0, 1] * 50,
+        })
+
+        result = train_supervised_model(
+            df, "target", ["group", "value"], "classification"
+        )
+
+        self.assertEqual(result["target"], "target")
+        self.assertEqual(result["features"], ["group", "value"])
+        self.assertEqual(result["model_name"], "logistic_regression")
+        self.assertEqual(
+            result["feature_kinds"],
+            {"group": "categorical", "value": "numeric"},
+        )
+
+    def test_classification_prediction_uses_in_memory_pipeline(self):
+        df = pd.DataFrame({
+            "group": ["a", "b"] * 50,
+            "value": list(range(100)),
+            "target": [0, 1] * 50,
+        })
+        result = train_supervised_model(
+            df, "target", ["group", "value"], "classification"
+        )
+
+        prediction = predict_supervised_model(
+            result,
+            {"group": "a", "value": "12,5"},
+        )
+
+        self.assertEqual(prediction["task"], "classification")
+        self.assertIn(prediction["prediction"], (0, 1))
+
+    def test_regression_prediction_uses_in_memory_pipeline(self):
+        df = pd.DataFrame({
+            "category": ["a", "b", "c", "d"] * 25,
+            "x": list(range(100)),
+            "y": [float(value * 2) for value in range(100)],
+        })
+        result = train_supervised_model(
+            df, "y", ["category", "x"], "regression"
+        )
+
+        prediction = predict_supervised_model(
+            result,
+            {"category": "a", "x": 10},
+        )
+
+        self.assertEqual(prediction["task"], "regression")
+        self.assertIsInstance(prediction["prediction"], (int, float))
+
+    def test_prediction_validates_model_and_feature_values(self):
+        df = pd.DataFrame({
+            "group": ["a", "b"] * 50,
+            "value": list(range(100)),
+            "target": [0, 1] * 50,
+        })
+        result = train_supervised_model(
+            df, "target", ["group", "value"], "classification"
+        )
+
+        with self.assertRaises(ValueError):
+            predict_supervised_model({}, {"group": "a", "value": 1})
+        with self.assertRaises(ValueError):
+            predict_supervised_model(result, {"group": "a"})
+        with self.assertRaises(ValueError):
+            predict_supervised_model(
+                result, {"group": "a", "value": 1, "unexpected": 2}
+            )
+        with self.assertRaises(ValueError):
+            predict_supervised_model(result, {"group": "a", "value": "abc"})
+        with self.assertRaises(ValueError):
+            predict_supervised_model(result, {"group": "a", "value": None})
+        with self.assertRaises(ValueError):
+            predict_supervised_model(result, {"group": "a", "value": ["1"]})
 
 
 if __name__ == "__main__":

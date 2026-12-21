@@ -106,6 +106,8 @@ for key, default in {
     "uploaded_filename": None,
     "agent_chat_history": [],
     "agent_file_hash": None,
+    "expert_histories": {},
+    "expert_ml_result": None,
     "uploader_version": 0,
 }.items():
     st.session_state.setdefault(key, default)
@@ -140,9 +142,16 @@ if st.sidebar.button("Terminer la session"):
         "uploaded_filename",
         "agent_chat_history",
         "agent_file_hash",
+        "expert_histories",
+        "expert_ml_result",
         "session_restored",
     ]:
-        st.session_state[key] = None if key != "agent_chat_history" else []
+        if key == "agent_chat_history":
+            st.session_state[key] = []
+        elif key == "expert_histories":
+            st.session_state[key] = {}
+        else:
+            st.session_state[key] = None
     st.session_state["uploader_version"] += 1
     if "sid" in st.query_params:
         del st.query_params["sid"]
@@ -168,6 +177,8 @@ if view == "Import":
                 st.session_state["uploaded_filename"] = uploaded_file.name
                 st.session_state["agent_chat_history"] = []
                 st.session_state["agent_file_hash"] = file_hash
+                st.session_state["expert_histories"] = {}
+                st.session_state["expert_ml_result"] = None
                 st.success(f"Fichier chargé : {uploaded_file.name}")
             except Exception as error:
                 st.error(str(error))
@@ -279,10 +290,12 @@ elif view == "Qualité":
             if st.button("Appliquer"):
                 st.session_state["working_df"] = st.session_state["pending_df"].copy(deep=True)
                 st.session_state["pending_df"] = None
+                st.session_state["expert_ml_result"] = None
                 st.rerun()
     if st.button("Restaurer les données originales"):
         st.session_state["working_df"] = st.session_state["original_df"].copy(deep=True)
         st.session_state["pending_df"] = None
+        st.session_state["expert_ml_result"] = None
         st.rerun()
 
 elif view == "Visualisations":
@@ -300,16 +313,33 @@ elif view == "Experts":
         key="experts_ollama_model",
     )
     try:
-        router = ExpertRouter(
-            OllamaClient(
-                url=ollama_url,
-                model=ollama_model,
-            )
+        ollama_client = OllamaClient(
+            url=ollama_url,
+            model=ollama_model,
         )
     except ValueError as error:
         st.warning(f"Client Ollama invalide : {error}")
-        router = ExpertRouter()
-    render_experts_view(df, router=router)
+        ollama_client = None
+    router = ExpertRouter(ollama_client) if ollama_client is not None else ExpertRouter()
+    render_experts_view(
+        df,
+        router=router,
+        ollama_client=ollama_client,
+        expert_histories=st.session_state["expert_histories"],
+        on_expert_history_change=lambda expert_id, history: (
+            st.session_state.__setitem__(
+                "expert_histories",
+                {
+                    **st.session_state["expert_histories"],
+                    expert_id: list(history),
+                },
+            )
+        ),
+        ml_result=st.session_state["expert_ml_result"],
+        on_ml_result_change=lambda result: st.session_state.__setitem__(
+            "expert_ml_result", result
+        ),
+    )
 
 elif view == "Assistant":
     if st.session_state["agent_file_hash"] != st.session_state["file_hash"]:

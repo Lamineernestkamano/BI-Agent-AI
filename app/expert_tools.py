@@ -5,7 +5,10 @@ import math
 import numpy as np
 import pandas as pd
 
-from app.expert_registry import get_expert
+try:
+    from .expert_registry import get_expert
+except ImportError:
+    from expert_registry import get_expert
 
 
 MAX_ITEMS = 20
