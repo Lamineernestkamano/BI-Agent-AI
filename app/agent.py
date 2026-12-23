@@ -18,6 +18,9 @@ except ImportError:
 
 UNAVAILABLE_REASON = "Ollama est indisponible : analyse locale de secours."
 TIMEOUT_REASON = "Ollama n’a pas répondu à temps : analyse locale de secours."
+HISTORY_LIMIT = 6
+MAX_HISTORY_CONTENT = 500
+MAX_EXPLANATION_CHARS = 900
 
 
 @dataclass
@@ -36,6 +39,129 @@ def _normalize_text(text):
     ).lower()
 
 
+def bounded_history(history, limit=HISTORY_LIMIT, max_content=MAX_HISTORY_CONTENT):
+    if not isinstance(history, (list, tuple)) or limit <= 0:
+        return []
+    filtered = []
+    for message in history:
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        content = message.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str):
+            continue
+        if not content.strip():
+            continue
+        filtered.append({
+            "role": role,
+            "content": content[:max_content],
+        })
+    return filtered[-limit:]
+
+
+def _format_bound(value):
+    if value is None:
+        return "n/a"
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    return str(value)
+
+
+def _limited_values(values, limit=3):
+    if not isinstance(values, (list, tuple)) or not values:
+        return ""
+    shown = ", ".join(
+        json.dumps(item, ensure_ascii=False) for item in values[:limit]
+    )
+    if len(values) > limit:
+        shown += ", …"
+    return shown
+
+
+def _outlier_entries(tool_result):
+    entries = []
+    if not isinstance(tool_result, dict):
+        return entries
+    outliers = tool_result.get("outliers")
+    if isinstance(outliers, list):
+        for item in outliers:
+            if not isinstance(item, dict):
+                continue
+            entries.append({
+                "column": str(item.get("column", "?")),
+                "count": item.get("outlier_count", 0),
+                "lower": item.get("lower_limit"),
+                "upper": item.get("upper_limit"),
+                "samples": item.get("outlier_values"),
+                "sample_label": "outlier_values",
+            })
+    columns = tool_result.get("columns")
+    if isinstance(columns, dict):
+        for name, detail in columns.items():
+            if not isinstance(detail, dict):
+                continue
+            entries.append({
+                "column": str(name),
+                "count": detail.get("outlier_count", 0),
+                "lower": detail.get("lower_bound"),
+                "upper": detail.get("upper_bound"),
+                "samples": detail.get("row_indices"),
+                "sample_label": "row_indices",
+            })
+    return entries
+
+
+def format_outlier_summary(tool_result, max_chars=MAX_EXPLANATION_CHARS):
+    entries = _outlier_entries(tool_result)
+    header = "Valeurs aberrantes (outils locaux, seuils de Tukey) :"
+    if not entries:
+        return f"{header}\n- Aucune valeur aberrante détectée."
+
+    def render(sample_limit, include_bounds):
+        lines = [header]
+        for entry in entries:
+            line = f"- {entry['column']}: outlier_count={entry['count']}"
+            if include_bounds:
+                line += (
+                    f", bornes=[{_format_bound(entry['lower'])}, "
+                    f"{_format_bound(entry['upper'])}]"
+                )
+            if sample_limit:
+                samples = _limited_values(entry["samples"], sample_limit)
+                if samples:
+                    line += f", {entry['sample_label']}=[{samples}]"
+            lines.append(line)
+        return "\n".join(lines)
+
+    for include_bounds in (True, False):
+        for sample_limit in (3, 2, 1, 0):
+            candidate = render(sample_limit, include_bounds)
+            if len(candidate) <= max_chars:
+                return candidate
+
+    lines = [header]
+    for entry in entries:
+        line = f"- {entry['column']}: outlier_count={entry['count']}"
+        if len("\n".join(lines + [line])) > max_chars:
+            break
+        lines.append(line)
+    if len(lines) == 1:
+        return header[:max_chars]
+    return "\n".join(lines)
+
+
+def format_explanation_payload(tool_name, arguments, tool_result):
+    if tool_name == "outliers":
+        return format_outlier_summary(tool_result)
+    serialized = json.dumps(
+        {"tool": tool_name, "arguments": arguments, "result": tool_result},
+        ensure_ascii=False,
+    )
+    if len(serialized) <= MAX_EXPLANATION_CHARS:
+        return serialized
+    return serialized[:MAX_EXPLANATION_CHARS - 1] + "…"
+
+
 class DataAnalysisAgent:
     def __init__(self, registry, ollama_client):
         self.registry = registry
@@ -52,7 +178,7 @@ class DataAnalysisAgent:
             "Ne proposez jamais de code arbitraire ou de modification."
         )
         messages = [{"role": "system", "content": system_prompt}]
-        messages.extend(history[-6:])
+        messages.extend(bounded_history(history))
         messages.append({"role": "user", "content": question})
 
         try:
@@ -113,9 +239,8 @@ class DataAnalysisAgent:
             {"role": "user", "content": question},
             {
                 "role": "assistant",
-                "content": json.dumps(
-                    {"tool": tool_name, "result": tool_result},
-                    ensure_ascii=False,
+                "content": format_explanation_payload(
+                    tool_name, arguments, tool_result
                 ),
             },
         ]
@@ -249,10 +374,13 @@ class DataAnalysisAgent:
 
     @staticmethod
     def _local_template(reason, tool_name, arguments, tool_result):
-        payload = json.dumps(
-            {"tool": tool_name, "arguments": arguments, "result": tool_result},
-            ensure_ascii=False,
-        )
+        if tool_name == "outliers":
+            payload = format_outlier_summary(tool_result)
+        else:
+            payload = json.dumps(
+                {"tool": tool_name, "arguments": arguments, "result": tool_result},
+                ensure_ascii=False,
+            )
         return (
             f"{reason} Aucune explication IA n’est fournie.\n\n"
             f"Résultat local : {payload}"

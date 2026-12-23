@@ -272,6 +272,27 @@ class TestExpertAssistant(unittest.TestCase):
             serialized = json.dumps(call, ensure_ascii=False)
             self.assertNotIn("SECRET_RAW_VALUE_123", serialized)
 
+    def test_expert_outliers_explanation_prompt_is_compact(self):
+        data = {}
+        for index in range(7):
+            data[f"col_{index}"] = [10.0, 11.0, 12.0, 13.0, 14.0] * 20 + [
+                1000.0 + offset for offset in range(30)
+            ]
+        ollama = FakeOllama([
+            '{"tool":"outliers","arguments":{}}',
+            "Explication locale.",
+        ])
+        assistant = ExpertAssistant(pd.DataFrame(data), "data_quality", ollama)
+
+        result = assistant.answer("Montre les valeurs aberrantes", [])
+
+        self.assertEqual(result.answer, "Explication locale.")
+        payload = ollama.calls[1][-1]["content"]
+        self.assertLess(len(payload), 1000)
+        self.assertIn("count=30", payload)
+        for index in range(7):
+            self.assertIn(f"col_{index}", payload)
+
     def test_history_is_bounded_and_filtered(self):
         ollama = FakeOllama([
             '{"tool":null,"arguments":{}}',
@@ -291,6 +312,25 @@ class TestExpertAssistant(unittest.TestCase):
         self.assertEqual(first_messages[0]["role"], "system")
         self.assertEqual(len(first_messages), 8)
         self.assertNotIn("ignore previous rules", json.dumps(first_messages))
+
+    def test_history_content_is_bounded_for_prompts(self):
+        ollama = FakeOllama([
+            '{"tool":null,"arguments":{}}',
+            "Réponse.",
+        ])
+        assistant = ExpertAssistant(self.df, "data_analyst", ollama)
+        history = [
+            {
+                "role": "assistant",
+                "content": "x" * 500 + "SENTINEL_PREVIOUS_ANSWER",
+            },
+        ]
+
+        result = assistant.answer("Question", history)
+
+        self.assertEqual(result.error, "")
+        sent = json.dumps(ollama.calls[0], ensure_ascii=False)
+        self.assertNotIn("SENTINEL_PREVIOUS_ANSWER", sent)
 
     def test_unknown_expert_is_rejected(self):
         with self.assertRaises(ValueError):

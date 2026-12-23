@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import pandas as pd
@@ -105,6 +106,79 @@ class TestDataAnalysisAgent(unittest.TestCase):
         self.assertIn("outlier_values", result.answer)
         self.assertIn("1000.0", result.answer)
         self.assertEqual(len(ollama.calls), 1)
+
+    def test_explanation_prompt_compacts_large_outlier_payload(self):
+        data = {}
+        for index in range(7):
+            data[f"col_{index}"] = [10.0, 11.0, 12.0, 13.0, 14.0] * 20 + [
+                1000.0 + offset for offset in range(30)
+            ]
+        registry = ToolRegistry(pd.DataFrame(data))
+        ollama = FakeOllama([
+            '{"tool":"outliers","arguments":{}}',
+            "Explication locale.",
+        ])
+
+        result = DataAnalysisAgent(registry, ollama).answer(
+            "affiche moi les valeurs aberrantes",
+            [],
+        )
+
+        self.assertEqual(result.answer, "Explication locale.")
+        payload = ollama.calls[1][-1]["content"]
+        self.assertLess(len(payload), 1000)
+        self.assertIn("count=30", payload)
+        for index in range(7):
+            self.assertIn(f"col_{index}", payload)
+
+    def test_outlier_timeout_fallback_is_compact_and_readable(self):
+        data = {}
+        for index in range(7):
+            data[f"col_{index}"] = [10.0, 11.0, 12.0, 13.0, 14.0] * 20 + [
+                1000.0 + offset for offset in range(30)
+            ]
+        registry = ToolRegistry(pd.DataFrame(data))
+        ollama = FakeOllama([
+            '{"tool":"outliers","arguments":{}}',
+            OllamaTimeoutError("délai dépassé"),
+        ])
+
+        result = DataAnalysisAgent(registry, ollama).answer(
+            "affiche moi les valeurs aberrante",
+            [],
+        )
+
+        self.assertEqual(result.error, "")
+        self.assertIn("pas répondu à temps", result.answer)
+        self.assertIn("Aucune explication IA", result.answer)
+        self.assertIn("Valeurs aberrantes", result.answer)
+        self.assertNotIn('{"tool"', result.answer)
+        self.assertLess(len(result.answer), 1200)
+        for index in range(7):
+            self.assertIn(f"col_{index}: outlier_count=30", result.answer)
+
+    def test_history_is_bounded_before_sending_to_ollama(self):
+        ollama = FakeOllama([
+            '{"tool":null,"arguments":{}}',
+            "Réponse.",
+        ])
+        history = [
+            {"role": "user", "content": "question précédente"},
+            {
+                "role": "assistant",
+                "content": "x" * 500 + "SENTINEL_PREVIOUS_ANSWER",
+            },
+        ]
+
+        result = DataAnalysisAgent(self.registry, ollama).answer(
+            "Nouvelle question",
+            history,
+        )
+
+        self.assertEqual(result.error, "")
+        sent = json.dumps(ollama.calls[0], ensure_ascii=False)
+        self.assertNotIn("SENTINEL_PREVIOUS_ANSWER", sent)
+        self.assertLess(len(sent), 2500)
 
     def test_invalid_ollama_response_is_not_outage(self):
         ollama = FakeOllama([OllamaResponseError("réponse invalide")])

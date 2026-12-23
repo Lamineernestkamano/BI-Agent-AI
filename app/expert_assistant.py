@@ -6,7 +6,12 @@ import unicodedata
 import pandas as pd
 
 try:
-    from .agent import AgentResult
+    from .agent import (
+        AgentResult,
+        bounded_history,
+        format_explanation_payload,
+        format_outlier_summary,
+    )
     from .expert_registry import get_expert
     from .expert_tools import ExpertTools
     from .ollama_client import (
@@ -15,7 +20,12 @@ try:
         OllamaUnavailableError,
     )
 except ImportError:
-    from agent import AgentResult
+    from agent import (
+        AgentResult,
+        bounded_history,
+        format_explanation_payload,
+        format_outlier_summary,
+    )
     from expert_registry import get_expert
     from expert_tools import ExpertTools
     from ollama_client import (
@@ -26,7 +36,7 @@ except ImportError:
 
 
 HISTORY_LIMIT = 6
-MAX_HISTORY_CONTENT = 4000
+MAX_HISTORY_CONTENT = 500
 
 ML_BLOCKED_TOOLS = {
     "validate_supervised_task",
@@ -229,9 +239,10 @@ class ExpertAssistant:
         tool_result,
         tool_calls,
     ):
-        payload = json.dumps(
-            {"tool": tool_name, "arguments": arguments, "result": tool_result},
-            ensure_ascii=False,
+        payload = format_explanation_payload(
+            tool_name,
+            arguments,
+            tool_result,
         )
         messages = [
             {
@@ -280,10 +291,13 @@ class ExpertAssistant:
 
     @staticmethod
     def _local_template(reason, tool_name, tool_result):
-        payload = json.dumps(
-            {"tool": tool_name, "result": tool_result},
-            ensure_ascii=False,
-        )
+        if tool_name == "outliers":
+            payload = format_outlier_summary(tool_result)
+        else:
+            payload = json.dumps(
+                {"tool": tool_name, "result": tool_result},
+                ensure_ascii=False,
+            )
         return (
             f"{reason} Aucune explication IA n’est fournie.\n\n"
             f"Résultat local : {payload}"
@@ -319,20 +333,4 @@ class ExpertAssistant:
 
     @staticmethod
     def _filtered_history(history):
-        if not isinstance(history, (list, tuple)):
-            return []
-        filtered = []
-        for message in history:
-            if not isinstance(message, dict):
-                continue
-            role = message.get("role")
-            content = message.get("content")
-            if role not in ("user", "assistant") or not isinstance(content, str):
-                continue
-            if not content.strip():
-                continue
-            filtered.append({
-                "role": role,
-                "content": content[:MAX_HISTORY_CONTENT],
-            })
-        return filtered[-HISTORY_LIMIT:]
+        return bounded_history(history, HISTORY_LIMIT, MAX_HISTORY_CONTENT)
