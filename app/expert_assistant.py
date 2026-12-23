@@ -55,7 +55,7 @@ _FALLBACK_RULES = {
     "data_quality": [
         (("doublon",), "duplicate_summary"),
         (("manquant", "null", "vide"), "missing_summary"),
-        (("aberr", "outlier"), "outliers"),
+        (("aberr", "aberant", "outlier"), "outliers"),
         (("inutile", "constant", "vide"), "unused_columns"),
         (("recommand", "prepar"), "quality_recommendations"),
     ],

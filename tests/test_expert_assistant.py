@@ -164,6 +164,21 @@ class TestExpertAssistant(unittest.TestCase):
         )
         self.assertIn("duplicate_row_count", result.answer)
 
+    def test_local_fallback_recognizes_aberant_typo_for_data_quality(self):
+        ollama = FakeOllama([OllamaUnavailableError("offline")])
+        assistant = ExpertAssistant(self.df, "data_quality", ollama)
+
+        result = assistant.answer("affiche moi les valeurs aberant", [])
+
+        self.assertEqual(result.error, "")
+        self.assertIn("Ollama est indisponible", result.answer)
+        self.assertEqual(
+            result.tool_calls,
+            [{"tool": "outliers", "arguments": {}}],
+        )
+        self.assertIn("outlier_count", result.answer)
+        self.assertEqual(len(ollama.calls), 1)
+
     def test_local_fallback_tools_always_belong_to_expert_allowlist(self):
         for expert_id in EXPERTS:
             tool_name, arguments = local_fallback_tool(expert_id, "Question")

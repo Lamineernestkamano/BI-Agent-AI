@@ -218,7 +218,7 @@ class DataAnalysisAgent:
             return "duplicates", {}
         if has_any("manquant", "valeur nulle", "valeurs nulles", "null", "vide"):
             return "missing_values", {}
-        if has_any("aberrant", "outlier", "anomalie"):
+        if has_any("aberrant", "aberant", "outlier", "anomalie"):
             return "outliers", {}
         if has_any("type de colonne", "types de colonnes", "type des colonnes"):
             return "column_types", {}

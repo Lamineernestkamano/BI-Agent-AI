@@ -85,6 +85,27 @@ class TestDataAnalysisAgent(unittest.TestCase):
         )
         self.assertEqual(len(ollama.calls), 1)
 
+    def test_outlier_typo_uses_local_outliers_fallback_on_outage(self):
+        registry = ToolRegistry(pd.DataFrame({
+            "value": [10.0, 11.0, 12.0, 13.0, 14.0, 1000.0],
+        }))
+        ollama = FakeOllama([OllamaUnavailableError("offline")])
+
+        result = DataAnalysisAgent(registry, ollama).answer(
+            "affiche moi les valeurs aberant",
+            [],
+        )
+
+        self.assertEqual(result.error, "")
+        self.assertIn("Ollama est indisponible", result.answer)
+        self.assertEqual(
+            result.tool_calls,
+            [{"tool": "outliers", "arguments": {}}],
+        )
+        self.assertIn("outlier_values", result.answer)
+        self.assertIn("1000.0", result.answer)
+        self.assertEqual(len(ollama.calls), 1)
+
     def test_invalid_ollama_response_is_not_outage(self):
         ollama = FakeOllama([OllamaResponseError("réponse invalide")])
 
