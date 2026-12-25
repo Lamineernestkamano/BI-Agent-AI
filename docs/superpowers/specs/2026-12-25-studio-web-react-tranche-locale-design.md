@@ -51,7 +51,7 @@ Elle donne immédiatement un écran professionnel et corrige l’expérience de 
 - **Existant à préserver** : 146 tests actuels inchangés et verts ; `tests/test_metadata_migrations.py` exige que la tête Alembic reste `0001_baseline` après `upgrade_database` ; `app/*` et les shims de compatibilité continuent de fonctionner.
 - **Environnement** : Windows 10/11, Python ≥ 3.10 (`.venv` local), Node 26 / npm 11 disponibles ; fonctionnement hors ligne à l’exécution.
 - **Stockage** : le slice utilise le stockage d’artefacts local existant (`LocalArtifactStore`, racine `<BIAI_DATA_DIR>/artifacts`) ; la base SQLite de métadonnées reste au socle `0001_baseline` et servira au Lot 1.
-- **Confidentialité** : règle absolue, sans option de désactivation. Les résultats d’outils agrégés/métadonnées peuvent être transmis à Ollama ; les lignes et valeurs brutes de DataFrame ne le sont jamais.
+- **Confidentialité** : règle absolue, sans option de désactivation. Les résultats d’outils agrégés et bornés peuvent être transmis à Ollama : métadonnées, compteurs, scores, statistiques numériques, modalités catégorielles et clés d’agrégation. Les lignes brutes de DataFrame, les échantillons de valeurs brutes (aperçus, lignes dupliquées, valeurs aberrantes) et les indices de lignes ne sont jamais transmis au LLM.
 - **Bornes** : fichier importé ≤ 200 Mo (limite existante `MAX_FILE_SIZE`) ; réponses d’assistant et tableaux bornés ; historique borné (comportement existant du cœur) ; question ≤ 2 000 caractères.
 - **Accessibilité** : viser WCAG 2.2 AA (contrastes, focus visible, navigation clavier, libellés, `aria-live` pour les statuts/réponses, respect de `prefers-reduced-motion`, pas de couleur seule porteuse d’information).
 - **Sécurité** : validation stricte des entrées API, identifiants de datasets opaques, aucun chemin fourni par l’utilisateur utilisé comme chemin d’artefact, erreurs génériques sans fuite, limitation de taille avant stockage, en-têtes de sécurité de base si le build est servi par FastAPI.
@@ -160,7 +160,7 @@ Le cœur reste sans import FastAPI/Streamlit. Les routes API sont minces : valid
 - Fil de conversation : messages utilisateur et réponses assistant ; historique envoyé à l’API limité aux derniers échanges de la session en cours ; changement de dataset = nouveau fil.
 - Questions suggérées issues de l’API (`recommend_questions`) affichées comme puces cliquables ; zone de saisie (Entrée envoie, Maj+Entrée retour à la ligne), désactivée pendant le chargement ; indicateur d’analyse en cours (l’appel Ollama peut être lent).
 - Rendu d’une réponse assistant :
-  - si **repli local** : bandeau ambre explicite avec la raison (Ollama indisponible / délai dépassé), badge « Repli local », texte de synthèse calculé localement ;
+  - si **repli local** : bandeau ambre explicite avec la raison (Ollama indisponible / délai dépassé / modèle configuré introuvable), badge « Repli local », texte de synthèse calculé localement ;
   - si **Ollama** : texte d’explication du modèle, clairement distinct des chiffres calculés ;
   - dans tous les cas : blocs structurés (métriques, barres, tableaux) issus des résultats d’outils, puces « Outils utilisés » avec libellés français.
 - **Aucun JSON brut** n’est affiché, ni dans le texte, ni dans un bloc. Les erreurs API (question vide, échec modèle, dataset absent) s’affichent comme message d’erreur lisible avec possibilité de réessayer ; la question saisie n’est pas perdue.
@@ -276,7 +276,7 @@ Les noms exacts des statistiques numériques et détails d’affichage peuvent �
 }
 ```
 
-- `mode` : `"ollama"` (explication ou réponse directe du modèle) ou `"local"` (repli explicite ; `notice` non nul).
+- `mode` : `"ollama"` (explication ou réponse directe du modèle) ou `"local"` (repli explicite ; `notice` non nul). Le repli local couvre l’indisponibilité d’Ollama, le délai dépassé et le modèle configuré introuvable (`OllamaModelNotFoundError`), ce dernier produisant une notice explicite mentionnant le modèle manquant.
 - `blocks` : union discriminée par `type` :
   - `metrics` : `title?`, `items: [{label, value, hint?}]` (valeurs formatées en chaînes) ;
   - `bars` : `title`, `items: [{label, value: number, display: string, share: number}]` (`share` entre 0 et 1 par rapport au maximum, pour la largeur de barre) ;
@@ -302,7 +302,7 @@ Tout résultat non mappé est présenté de façon structurée (tableau/métriqu
 
 - `404` `dataset_not_found` : dataset inconnu ou supprimé.
 - `422` `validation_error` : requête invalide (y compris erreurs de validation FastAPI, reformatées dans l’enveloppe).
-- `502` `assistant_error` : échec contrôlé de l’agent (réponse Ollama invalide, outil refusé) ; message français contrôlé, pas de détail technique brut.
+- `502` `assistant_error` : échec contrôlé de l’agent (réponse Ollama invalide, outil refusé) ; message français contrôlé, pas de détail technique brut. Un modèle Ollama introuvable n’est pas un `502` : il déclenche le repli local explicite décrit ci-dessus.
 - `500` `internal_error` : message générique unique, jamais de trace ni de chemin ; détail journalisé côté serveur.
 - `503` : réservé à `/api/v1/health` (contrat existant inchangé).
 
@@ -326,7 +326,8 @@ Nouveau service headless `DatasetLibrary` (nom ajustable) construit sur le proto
   - mode `local` : `notice` = raison exacte (indisponible/délai), `answer` reconstruite proprement à partir de `tool_result` (ex. liste des colonnes manquantes avec compteurs), blocs générés depuis `tool_result` ; jamais le texte JSON brut de `AgentResult.answer` ;
   - mode `ollama` : `answer` = explication du modèle ; blocs générés localement depuis `tool_result` ;
   - sans outil : blocs vides, texte adapté (repli local explicite ou réponse directe Ollama).
-- **Durcissement confidentialité** : `format_explanation_payload` (utilisé avant tout appel Ollama) ne doit plus inclure de valeurs/lignes brutes pour `preview` (colonnes + nombre de lignes seulement), `duplicates` (compteur seulement, pas de lignes) et `outliers` (compteurs/bornes agrégés seulement, pas d’échantillons de valeurs). Les tests existants restent compatibles (ils vérifient le comptage et les colonnes, pas les valeurs dans le prompt). Le repli local destiné à l’affichage utilisateur conserve son comportement actuel dans Streamlit.
+- **Durcissement confidentialité (tous les appelants du formateur)** : `format_explanation_payload` est partagé par l’assistant et les experts ; le durcissement s’y applique donc pour tous les prompts Ollama, y compris Streamlit Experts. Avant envoi au LLM, sont retirés : les lignes de `preview` (colonnes + nombre de lignes seulement), les lignes de `duplicates` (compteur seulement, pas de lignes), les échantillons/valeurs et indices de lignes de `outliers` (compteurs/bornes agrégés seulement ; le résumé d’affichage local peut garder les échantillons), et les indices de lignes de `filter_rows` (compteur seulement). Restent autorisés car agrégés/bornés : compteurs, bornes, statistiques numériques, modalités catégorielles et clés d’agrégation. Les tests existants restent compatibles (ils vérifient le comptage et les colonnes, pas les valeurs dans le prompt). Le repli local destiné à l’affichage utilisateur conserve son comportement actuel dans Streamlit.
+- **Modèle Ollama introuvable** : `DataAnalysisAgent` intercepte `OllamaModelNotFoundError` et produit le même repli local explicite que pour une indisponibilité ou un délai dépassé, avec une notice dédiée mentionnant le modèle configuré introuvable ; l’API renvoie `mode="local"` et le bandeau ambre affiche cette raison.
 - L’API injecte le client Ollama via une fabrique/`app.state` (par défaut `OllamaClient()` lisant `OLLAMA_URL`/`OLLAMA_MODEL`), remplaçable par un faux client dans les tests sans requête réseau.
 
 ## Stockage et lancement
@@ -348,8 +349,8 @@ Nouveau service headless `DatasetLibrary` (nom ajustable) construit sur le proto
 
 TDD obligatoire, tests existants inchangés.
 
-- **Cœur** : tests de `DatasetLibrary` (upload + relecture après nouvelle instance, validation format/taille/nom, identifiants inconnus, calcul overview/quality, sérialisation bornée), tests de `assistant_presentation` pour chaque outil et les modes local/Ollama/sans outil, tests de confidentialité prouvant que les prompts envoyés à un faux Ollama ne contiennent pas de valeurs sentinelles de lignes brutes (preview, duplicates, outliers) et que les réponses locales restent compatibles.
-- **API** : tests `TestClient` pour l’import (CSV/XLSX, succès, 400/413/415/422), liste/détail/overview/quality, dataset inconnu (404), assistant avec faux Ollama (mode Ollama et repli local), absence de JSON brut dans la réponse local, erreurs normalisées sans fuite de chemins, éventuel service du build statique si implémenté. Les tests santé existants passent sans modification.
+- **Cœur** : tests de `DatasetLibrary` (upload + relecture après nouvelle instance, validation format/taille/nom, identifiants inconnus, calcul overview/quality, sérialisation bornée), tests de `assistant_presentation` pour chaque outil et les modes local/Ollama/sans outil, tests de confidentialité prouvant que les prompts envoyés à un faux Ollama (assistant et experts) ne contiennent pas de valeurs sentinelles de lignes brutes, d’échantillons ou d’indices de lignes (preview, duplicates, outliers, filter_rows), test du repli local sur modèle Ollama introuvable, et compatibilité des réponses locales existantes.
+- **API** : tests `TestClient` pour l’import (CSV/XLSX, succès, 400/413/415/422), liste/détail/overview/quality, dataset inconnu (404), assistant avec faux Ollama (mode Ollama, modèle introuvable, repli local), absence de JSON brut dans la réponse local, erreurs normalisées sans fuite de chemins, éventuel service du build statique si implémenté. Les tests santé existants passent sans modification.
 - **Frontend** : Vitest + React Testing Library (jsdom) pour le client API (succès/erreurs/enveloppe), l’import (upload, erreurs, liste), la vue d’ensemble (KPI, barres, tableaux), la qualité (sections et états vides), l’assistant (envoi, questions suggérées, rendu des blocs, bandeau de repli local, absence de JSON brut, erreur/réessai), la coquille et la navigation. Cible de couverture ≥ 80 % sur le code testé ; `npm run build` et vérification TypeScript strict doivent passer.
 - **Vérification de bout en bout** : lancer l’API et le web localement, importer un CSV de démonstration, parcourir Vue d’ensemble, Qualité et Assistant (dont une question sur les valeurs manquantes sans Ollama pour vérifier le bandeau local et les barres), consigner les résultats dans le rapport de vérification. Un test Playwright pourra être ajouté sans changer le contrat ; il n’est pas requis pour cette tranche si l’outillage navigateur local n’est pas disponible.
 - Commande de non-régression : `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test*.py"` doit rester verte sans bruit nouveau (hors avertissement de dépréciation tiers déjà connu).
