@@ -6,3 +6,6 @@ __pycache__/
 .worktrees/
 data/
 *.pkl
+*.egg-info/
+build/
+dist/

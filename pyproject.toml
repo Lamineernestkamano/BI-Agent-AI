@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bi-agent-ai"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "alembic>=1.13,<2",
+    "fastapi>=0.115,<1",
+    "numpy>=2.0,<3",
+    "openpyxl>=3.1,<4",
+    "pandas>=2.2,<4",
+    "plotly>=5.24,<8",
+    "pydantic-settings>=2.0,<3",
+    "scikit-learn>=1.5,<2",
+    "sqlalchemy>=2.0,<3",
+    "streamlit>=1.40,<2",
+    "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.27,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["packages/biai_core", "apps/api"]
+include = ["biai_core*", "biai_api*"]
+
+[tool.setuptools.package-data]
+"biai_core.db.migrations" = ["script.py.mako"]
