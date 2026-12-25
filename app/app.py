@@ -5,10 +5,13 @@ import pandas as pd
 import streamlit as st
 
 try:
-    from .agent import DataAnalysisAgent
-    from .agent_tools import ToolRegistry
-    from .agent_ui import append_chat_history
-    from .analyzer import (
+    from biai_core.ai.agent import DataAnalysisAgent
+    from biai_core.ai.agent_tools import ToolRegistry
+    from biai_core.ai.expert_router import ExpertRouter
+    from biai_core.ai.ollama_client import OllamaClient
+    from biai_core.analytics.chart_recommender import recommend_charts
+    from biai_core.analytics.question_recommender import recommend_questions
+    from biai_core.datasets.analyzer import (
         calculate_quality_score,
         detect_invalid_values,
         detect_numeric_text_columns,
@@ -17,10 +20,8 @@ try:
         load_dataset,
         summarize_immediate_diagnostics,
     )
-    from .chart_recommender import recommend_charts
-    from .expert_router import ExpertRouter
-    from .ollama_client import OllamaClient
-    from .question_recommender import recommend_questions
+
+    from .agent_ui import append_chat_history
     from .session_storage import (
         cleanup_expired_sessions,
         clear_session,
@@ -36,10 +37,13 @@ try:
         render_visualizations_view,
     )
 except ImportError:
-    from agent import DataAnalysisAgent
-    from agent_tools import ToolRegistry
-    from agent_ui import append_chat_history
-    from analyzer import (
+    from biai_core.ai.agent import DataAnalysisAgent
+    from biai_core.ai.agent_tools import ToolRegistry
+    from biai_core.ai.expert_router import ExpertRouter
+    from biai_core.ai.ollama_client import OllamaClient
+    from biai_core.analytics.chart_recommender import recommend_charts
+    from biai_core.analytics.question_recommender import recommend_questions
+    from biai_core.datasets.analyzer import (
         calculate_quality_score,
         detect_invalid_values,
         detect_numeric_text_columns,
@@ -48,10 +52,8 @@ except ImportError:
         load_dataset,
         summarize_immediate_diagnostics,
     )
-    from chart_recommender import recommend_charts
-    from expert_router import ExpertRouter
-    from ollama_client import OllamaClient
-    from question_recommender import recommend_questions
+
+    from agent_ui import append_chat_history
     from session_storage import (
         cleanup_expired_sessions,
         clear_session,

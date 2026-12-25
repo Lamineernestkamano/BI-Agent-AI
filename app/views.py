@@ -6,25 +6,27 @@ import plotly.express as px
 import streamlit as st
 
 try:
+    from biai_core.ai.expert_assistant import ExpertAssistant
+    from biai_core.ai.expert_registry import get_expert, list_experts
+    from biai_core.ai.expert_router import ExpertRouter
+    from biai_core.ml.supervised import (
+        predict_supervised_model,
+        train_supervised_model,
+        validate_test_size,
+    )
+
     from .agent_ui import append_chat_history
-    from .expert_assistant import ExpertAssistant
-    from .expert_registry import get_expert, list_experts
-    from .expert_router import ExpertRouter
-    from .ml_tools import (
-        predict_supervised_model,
-        train_supervised_model,
-        validate_test_size,
-    )
 except ImportError:
-    from agent_ui import append_chat_history
-    from expert_assistant import ExpertAssistant
-    from expert_registry import get_expert, list_experts
-    from expert_router import ExpertRouter
-    from ml_tools import (
+    from biai_core.ai.expert_assistant import ExpertAssistant
+    from biai_core.ai.expert_registry import get_expert, list_experts
+    from biai_core.ai.expert_router import ExpertRouter
+    from biai_core.ml.supervised import (
         predict_supervised_model,
         train_supervised_model,
         validate_test_size,
     )
+
+    from agent_ui import append_chat_history
 
 
 ML_TASK_LABELS = {
