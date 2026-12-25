@@ -190,7 +190,7 @@ class TestCoreDataAnalytics(unittest.TestCase):
 - [ ] **Step 2: Lancer le test pour vérifier l’échec**
 
 Run: `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_core_data_analytics.py" -v`
-Expected: FAIL avec `ModuleNotFoundError: No module named 'biai_core.datasets'`.
+Expected: FAIL avec `ModuleNotFoundError` sur un module `biai_core` (premier manquant : `biai_core.analytics`).
 
 - [ ] **Step 3: Déplacer le code sans changement de comportement et créer les ré-exportations**
 
@@ -339,7 +339,7 @@ class TestCoreAi(unittest.TestCase):
 - [ ] **Step 2: Lancer les tests pour vérifier l’échec**
 
 Run: `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_core_ai.py" -v`
-Expected: FAIL avec `ModuleNotFoundError: No module named 'biai_core.contracts'`.
+Expected: FAIL avec `ModuleNotFoundError` sur un module `biai_core` (premier manquant : `biai_core.ai`).
 
 - [ ] **Step 3: Déplacer les modules IA et créer le contrat LLM**
 
@@ -600,7 +600,7 @@ class TestMetadataMigrations(unittest.TestCase):
 - [ ] **Step 2: Lancer le test pour vérifier l’échec**
 
 Run: `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_metadata_migrations.py" -v`
-Expected: FAIL avec `ModuleNotFoundError: No module named 'biai_core.db'`.
+Expected: FAIL avec `ModuleNotFoundError: No module named 'biai_core.adapters.local.metadata'`.
 
 - [ ] **Step 3: Implémenter la base, les migrations et le moteur SQLite**
 
